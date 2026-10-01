@@ -25,6 +25,16 @@ struct PlanChunks<B: BufRead> {
     previous_key: Option<(String, u32, u32)>,
 }
 
+struct ChunkTask {
+    sequence: u64,
+    tasks: Vec<ExtractionTask>,
+}
+
+struct ChunkResult<R> {
+    sequence: u64,
+    result: Result<R, String>,
+}
+
 impl<B: BufRead> PlanChunks<B> {
     fn read_task(&mut self) -> Result<Option<ExtractionTask>, String> {
         let mut line = Vec::new();
@@ -102,6 +112,7 @@ pub(crate) fn execute<W, R: Send>(
     weight: impl Fn(&ExtractionTask) -> Result<usize, String>,
     initialize: impl Fn(usize) -> Result<W, String> + Sync,
     process: impl Fn(&mut W, Vec<ExtractionTask>) -> Result<R, String> + Sync,
+    result_rows: impl Fn(&R) -> usize,
     mut collect: impl FnMut(R) -> Result<(), String>,
 ) -> Result<(), String> {
     let ScheduleLimits {
@@ -129,12 +140,11 @@ pub(crate) fn execute<W, R: Send>(
     let dispatch = tracing::dispatcher::get_default(Clone::clone);
     thread::scope(|scope| {
         let mut senders = Vec::new();
-        let mut receivers: Vec<Receiver<Result<R, String>>> = Vec::new();
+        let mut receivers: Vec<Receiver<ChunkResult<R>>> = Vec::new();
         let mut handles = Vec::new();
         let result = (|| {
             for worker_id in 0..workers {
-                let (tasks_tx, tasks_rx) =
-                    mpsc::sync_channel::<Vec<ExtractionTask>>(queue_capacity);
+                let (tasks_tx, tasks_rx) = mpsc::sync_channel::<ChunkTask>(queue_capacity);
                 let (results_tx, results_rx) = mpsc::sync_channel(queue_capacity);
                 let initialize = &initialize;
                 let process = &process;
@@ -149,20 +159,31 @@ pub(crate) fn execute<W, R: Send>(
                                 "EXTRACTION_WORKER_FAILED",
                                 || {
                                     let mut state = None;
-                                    for tasks in tasks_rx {
-                                        let result = (|| {
-                                            if state.is_none() {
-                                                state = Some(initialize(worker_id)?);
-                                            }
-                                            process(
-                                                state.as_mut().expect("initialized worker"),
-                                                tasks,
-                                            )
-                                        })();
+                                    for ChunkTask { sequence, tasks } in tasks_rx {
+                                        let result = crate::logging::context(
+                                            tracing::error_span!(
+                                                "chunk",
+                                                chunk_id = sequence,
+                                                planned_rows = tasks.len()
+                                            ),
+                                            "EXTRACTION_CHUNK_FAILED",
+                                            || {
+                                                if state.is_none() {
+                                                    state = Some(initialize(worker_id)?);
+                                                }
+                                                process(
+                                                    state.as_mut().expect("initialized worker"),
+                                                    tasks,
+                                                )
+                                            },
+                                        );
                                         match result {
                                             Ok(result) => {
                                                 let started = Instant::now();
-                                                let sent = results_tx.send(Ok(result));
+                                                let sent = results_tx.send(ChunkResult {
+                                                    sequence,
+                                                    result: Ok(result),
+                                                });
                                                 crate::logging::pipeline_wait(
                                                     "write",
                                                     started.elapsed().as_secs_f64(),
@@ -172,7 +193,10 @@ pub(crate) fn execute<W, R: Send>(
                                                 }
                                             }
                                             Err(error) => {
-                                                let _ = results_tx.send(Err(error.clone()));
+                                                let _ = results_tx.send(ChunkResult {
+                                                    sequence,
+                                                    result: Err(error.clone()),
+                                                });
                                                 return Err(error);
                                             }
                                         }
@@ -191,6 +215,7 @@ pub(crate) fn execute<W, R: Send>(
             let mut per_worker = vec![0; workers];
             let mut reserved = 0usize;
             let mut next_worker = 0;
+            let mut sequence = 0u64;
             let mut next_chunk = None;
             let mut exhausted = false;
             loop {
@@ -204,27 +229,51 @@ pub(crate) fn execute<W, R: Send>(
                         break;
                     }
                     let (chunk, bytes) = next_chunk.take().expect("prefetched chunk");
+                    let expected_rows = chunk.len();
                     let started = Instant::now();
                     senders[next_worker]
-                        .send(chunk)
+                        .send(ChunkTask {
+                            sequence,
+                            tasks: chunk,
+                        })
                         .map_err(|_| "extraction worker stopped".to_string())?;
                     crate::logging::pipeline_wait("task", started.elapsed().as_secs_f64());
-                    pending.push_back((next_worker, bytes));
+                    pending.push_back((next_worker, bytes, sequence, expected_rows));
+                    sequence = sequence.checked_add(1).ok_or("chunk sequence overflow")?;
                     per_worker[next_worker] += 1;
                     reserved += bytes;
                     next_worker = (next_worker + 1) % workers;
                     crate::logging::pipeline_sample(reserved, pending.len());
                 }
-                let Some((worker, bytes)) = pending.pop_front() else {
+                let Some((worker, bytes, sequence, expected_rows)) = pending.pop_front() else {
                     break;
                 };
-                let started = Instant::now();
-                let result = receivers[worker]
-                    .recv()
-                    .map_err(|_| "extraction worker disconnected".to_string())??;
-                crate::logging::pipeline_wait("collect", started.elapsed().as_secs_f64());
-                // A slow writer still holds its complete task credits.
-                collect(result)?;
+                crate::logging::context(
+                    tracing::error_span!("collector", worker_id = worker, chunk_id = sequence),
+                    "EXTRACTION_COLLECT_FAILED",
+                    || {
+                        let started = Instant::now();
+                        let completed = receivers[worker]
+                            .recv()
+                            .map_err(|_| "extraction worker disconnected".to_string())?;
+                        crate::logging::pipeline_wait("collect", started.elapsed().as_secs_f64());
+                        if completed.sequence != sequence {
+                            return Err(format!(
+                                "worker result sequence mismatch: expected {sequence}, received {}",
+                                completed.sequence
+                            ));
+                        }
+                        let result = completed.result?;
+                        let received_rows = result_rows(&result);
+                        if received_rows != expected_rows {
+                            return Err(format!(
+                                "worker result count mismatch for chunk {sequence}: expected {expected_rows}, received {received_rows}"
+                            ));
+                        }
+                        // A slow writer still holds its complete task credits.
+                        collect(result)
+                    },
+                )?;
                 reserved -= bytes;
                 per_worker[worker] -= 1;
                 crate::logging::pipeline_sample(reserved, pending.len());
@@ -356,6 +405,7 @@ mod tests {
                 );
                 Ok((*id, tasks.len()))
             },
+            |result| result.1,
             |result| {
                 results.push(result);
                 Ok(())
@@ -408,6 +458,7 @@ mod tests {
                     live.clone(),
                 ))
             },
+            |result| result.0.len(),
             |result| {
                 std::thread::sleep(std::time::Duration::from_millis(2));
                 assert!(live.load(Ordering::SeqCst) <= 50);
@@ -447,6 +498,7 @@ mod tests {
                     Ok(())
                 },
                 |_, _| Ok(()),
+                |_| 1,
                 |_| Ok(()),
             );
             assert!(result.is_err());
@@ -484,6 +536,7 @@ mod tests {
                 finished.notify_all();
                 Ok((tasks[0].pixel_y, calls.get()))
             },
+            |_| 1,
             |result| {
                 collected.push(result);
                 Ok(())
@@ -538,6 +591,7 @@ mod tests {
                     }
                     Ok(tasks.len())
                 },
+                |rows| *rows,
                 |_| {
                     if failure == "collect" {
                         Err("injected collector error".into())
@@ -552,6 +606,156 @@ mod tests {
                 0,
                 "unjoined worker: {failure}"
             );
+        }
+    }
+
+    #[test]
+    fn missing_or_extra_results_fail_before_collection_and_join_workers() {
+        struct State(Arc<AtomicUsize>);
+        impl Drop for State {
+            fn drop(&mut self) {
+                self.0.fetch_sub(1, Ordering::SeqCst);
+            }
+        }
+        for returned in [0, 2] {
+            let alive = Arc::new(AtomicUsize::new(0));
+            let mut collected = false;
+            let error = execute(
+                Cursor::new(plan(&[("a", 0, 0), ("a", 0, 8)])),
+                limits(2),
+                |_| Ok(1),
+                |_| {
+                    alive.fetch_add(1, Ordering::SeqCst);
+                    Ok(State(alive.clone()))
+                },
+                |_, _| Ok(vec![0; returned]),
+                Vec::len,
+                |_| {
+                    collected = true;
+                    Ok(())
+                },
+            )
+            .unwrap_err();
+            assert!(error.contains("result count mismatch"), "{error}");
+            assert!(!collected);
+            assert_eq!(alive.load(Ordering::SeqCst), 0);
+        }
+    }
+
+    /// Generates one JSON line at a time; the test itself never stores the plan.
+    struct GeneratedPlan {
+        total: usize,
+        next: usize,
+        line: Vec<u8>,
+        offset: usize,
+        loaded: Arc<AtomicUsize>,
+    }
+
+    impl BufRead for GeneratedPlan {
+        fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
+            if self.offset == self.line.len() && self.next < self.total {
+                self.line = plan(&[(
+                    "a",
+                    (self.next % 128) as u32 * 8,
+                    (self.next / 128) as u32 * 8,
+                )])
+                .into_bytes();
+                self.offset = 0;
+                self.next += 1;
+                self.loaded.store(self.next, Ordering::SeqCst);
+            }
+            Ok(&self.line[self.offset..])
+        }
+
+        fn consume(&mut self, amount: usize) {
+            self.offset += amount;
+        }
+    }
+
+    impl Read for GeneratedPlan {
+        fn read(&mut self, target: &mut [u8]) -> std::io::Result<usize> {
+            let source = self.fill_buf()?;
+            let count = source.len().min(target.len());
+            target[..count].copy_from_slice(&source[..count]);
+            self.consume(count);
+            Ok(count)
+        }
+    }
+
+    #[test]
+    fn growing_streamed_plans_keep_prefetch_and_results_bounded_and_ordered() {
+        use sha2::{Digest, Sha256};
+        struct ResultLease(Vec<(u32, u32)>, Arc<AtomicUsize>);
+        impl Drop for ResultLease {
+            fn drop(&mut self) {
+                self.1.fetch_sub(self.0.len(), Ordering::SeqCst);
+            }
+        }
+        for total in [1024, 16_384, 65_536] {
+            let mut reference = None;
+            for (workers, queue_capacity) in [(1, 1), (2, 8), (4, 2)] {
+                let loaded = Arc::new(AtomicUsize::new(0));
+                let live = Arc::new(AtomicUsize::new(0));
+                let peak = AtomicUsize::new(0);
+                let mut collected = 0;
+                let mut digest = Sha256::new();
+                let capacity = 128;
+                execute(
+                    GeneratedPlan {
+                        total,
+                        next: 0,
+                        line: Vec::new(),
+                        offset: 0,
+                        loaded: loaded.clone(),
+                    },
+                    ScheduleLimits {
+                        workers,
+                        queue_capacity,
+                        capacity_bytes: capacity,
+                        line_limit: 4096,
+                    },
+                    |_| Ok(1),
+                    |_| Ok(()),
+                    |_, tasks| {
+                        let occupied = live.fetch_add(tasks.len(), Ordering::SeqCst) + tasks.len();
+                        peak.fetch_max(occupied, Ordering::SeqCst);
+                        assert!(occupied <= capacity);
+                        Ok(ResultLease(
+                            tasks.iter().map(|t| (t.pixel_x, t.pixel_y)).collect(),
+                            live.clone(),
+                        ))
+                    },
+                    |result| result.0.len(),
+                    |result| {
+                        // Admission credits + one prefetched chunk + one lookahead.
+                        assert!(
+                            loaded.load(Ordering::SeqCst) - collected
+                                <= capacity + CHUNK_PATCHES + 1
+                        );
+                        for &(x, y) in &result.0 {
+                            assert_eq!(
+                                (x, y),
+                                ((collected % 128) as u32 * 8, (collected / 128) as u32 * 8)
+                            );
+                            digest.update(x.to_le_bytes());
+                            digest.update(y.to_le_bytes());
+                            collected += 1;
+                        }
+                        Ok(())
+                    },
+                )
+                .unwrap();
+                assert_eq!(collected, total);
+                assert_eq!(loaded.load(Ordering::SeqCst), total);
+                assert_eq!(live.load(Ordering::SeqCst), 0);
+                assert!(peak.load(Ordering::SeqCst) > 0);
+                let digest = digest.finalize();
+                if let Some(reference) = reference {
+                    assert_eq!(digest, reference);
+                } else {
+                    reference = Some(digest);
+                }
+            }
         }
     }
 }

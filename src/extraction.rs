@@ -245,6 +245,7 @@ fn extract_into(
         |task| budget.weight(task),
         |_| WorkerState::new(),
         |worker, tasks| process_chunk(worker, config, &scene_lookup, &assignments, root, tasks),
+        |results| results.len(),
         |results| {
             for PatchResult { task, row, ratio } in results {
                 seen += 1;

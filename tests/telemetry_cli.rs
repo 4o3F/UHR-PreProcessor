@@ -342,12 +342,37 @@ workers = 4
             .find(|span| span.span_id == patch.parent_span_id)
             .unwrap();
         assert_eq!(scene.name, "scene");
-        let worker = spans
+        let chunk = spans
             .iter()
             .find(|span| span.span_id == scene.parent_span_id)
             .unwrap();
+        assert_eq!(chunk.name, "chunk");
+        let worker = spans
+            .iter()
+            .find(|span| span.span_id == chunk.parent_span_id)
+            .unwrap();
         assert_eq!(worker.name, "worker");
         assert_eq!(patch.trace_id, run.trace_id);
+    }
+    let chunks: Vec<_> = spans.iter().filter(|span| span.name == "chunk").collect();
+    let collectors: Vec<_> = spans
+        .iter()
+        .filter(|span| span.name == "collector")
+        .collect();
+    assert!(!chunks.is_empty());
+    assert_eq!(chunks.len(), collectors.len());
+    for span in chunks.iter().chain(&collectors) {
+        assert_eq!(span.trace_id, run.trace_id);
+        assert!(span.end_time_unix_nano >= span.start_time_unix_nano);
+        assert!(span.end_time_unix_nano <= extraction.end_time_unix_nano);
+        assert!(
+            span.attributes
+                .iter()
+                .any(|attribute| attribute.key == "chunk_id")
+        );
+    }
+    for span in collectors {
+        assert_eq!(span.parent_span_id, extraction.span_id);
     }
     let metrics = ExportMetricsServiceRequest::decode(
         requests
@@ -367,6 +392,8 @@ workers = 4
     for (name, bound) in [
         ("uhr.pipeline.admitted_bytes", 1024.0 * 1024.0 * 1024.0),
         ("uhr.pipeline.admitted_chunks", 12.0),
+        ("uhr.manifest.sampled_rows", 1024.0),
+        ("uhr.manifest.sampled_bytes", 16.0 * 1024.0 * 1024.0),
     ] {
         let metric = metrics.iter().find(|metric| metric.name == name).unwrap();
         let Some(Data::Histogram(histogram)) = &metric.data else {
@@ -386,6 +413,8 @@ workers = 4
     for name in [
         "uhr.pipeline.inflight_bytes",
         "uhr.pipeline.outstanding_chunks",
+        "uhr.manifest.buffered_rows",
+        "uhr.manifest.buffered_bytes",
     ] {
         let metric = metrics.iter().find(|metric| metric.name == name).unwrap();
         let Some(Data::Gauge(gauge)) = &metric.data else {

@@ -18,6 +18,7 @@ pub struct ManifestWriter {
     row_limit: usize,
     memory_limit: usize,
     row_memory: usize,
+    previous_key: Option<(String, u32, u32)>,
 }
 
 pub struct ManifestRow {
@@ -160,21 +161,40 @@ impl ManifestWriter {
             row_limit,
             memory_limit,
             row_memory: 0,
+            previous_key: None,
         })
     }
 
     pub fn push(&mut self, row: ManifestRow) -> Result<(), String> {
-        self.row_memory = self
+        let key = (row.scene_id.clone(), row.pixel_y, row.pixel_x);
+        if self
+            .previous_key
+            .as_ref()
+            .is_some_and(|previous| previous >= &key)
+        {
+            tracing::error!(
+                error_code = "MANIFEST_ORDER_INVALID",
+                scene_id = row.scene_id,
+                pixel_y = row.pixel_y,
+                pixel_x = row.pixel_x,
+                "Manifest rows must be strictly ordered"
+            );
+            return Err("Manifest rows are not strictly ordered by scene/y/x".into());
+        }
+        let row_memory = self
             .row_memory
             .checked_add(row.memory_size())
             .ok_or("Manifest row size overflow")?;
-        if self.row_memory > self.memory_limit / 8 {
+        if row_memory > self.memory_limit / 8 {
             return Err(
                 "Manifest rows exceed reserved memory; increase performance.manifest_buffer_mb"
                     .into(),
             );
         }
+        self.row_memory = row_memory;
+        self.previous_key = Some(key);
         self.rows.push(row);
+        crate::logging::manifest_sample(self.rows.len(), self.row_memory, 0, 0);
         if self.rows.len() >= self.row_limit {
             self.flush()?;
         }
@@ -197,14 +217,23 @@ impl ManifestWriter {
         writer
             .write(&batch)
             .map_err(|e| format!("write manifest batch: {e}"))?;
+        crate::logging::manifest_sample(
+            self.rows.len(),
+            self.row_memory,
+            batch.get_array_memory_size(),
+            writer.memory_size(),
+        );
         if writer.memory_size() > self.memory_limit / 2 {
             return Err("Parquet encoder exceeds Manifest buffer reservation".into());
         }
         writer
             .flush()
             .map_err(|e| format!("flush Parquet row group: {e}"))?;
+        tracing::debug!(rows = self.rows.len(), "Manifest batch flushed");
+        drop(batch);
         self.rows.clear();
         self.row_memory = 0;
+        crate::logging::manifest_sample(0, 0, 0, 0);
         Ok(())
     }
 
@@ -216,6 +245,13 @@ impl ManifestWriter {
             .close()
             .map_err(|e| format!("close manifest: {e}"))?;
         Ok(())
+    }
+}
+
+impl Drop for ManifestWriter {
+    fn drop(&mut self) {
+        // Also clear the last SDK observation on a failed extraction.
+        crate::logging::manifest_sample(0, 0, 0, 0);
     }
 }
 
@@ -341,4 +377,181 @@ fn sample_batch(rows: &[ManifestRow]) -> Result<RecordBatch, arrow_schema::Arrow
         Arc::new(arrow_schema::Schema::new(fields)),
         inferred.columns().to_vec(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
+    use sha2::{Digest, Sha256};
+    use std::{
+        path::PathBuf,
+        sync::atomic::{AtomicUsize, Ordering},
+    };
+
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    const MEMORY: usize = 8 * 1024 * 1024;
+
+    struct FileFixture(PathBuf);
+    impl FileFixture {
+        fn new() -> Self {
+            Self(std::env::temp_dir().join(format!(
+                "uhr-manifest-{}-{}.parquet",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            )))
+        }
+    }
+    impl Drop for FileFixture {
+        fn drop(&mut self) {
+            let _ = fs::remove_file(&self.0);
+        }
+    }
+
+    fn row(index: u32) -> ManifestRow {
+        ManifestRow {
+            patch_id: format!("patch-{index:08}"),
+            scene_id: "scene".into(),
+            scene_group_id: "group".into(),
+            spatial_unit_id: "unit".into(),
+            split: "train".into(),
+            pixel_x: index % 128 * 8,
+            pixel_y: index / 128 * 8,
+            width: 8,
+            height: 8,
+            world_min_x: index as f64,
+            world_min_y: 0.0,
+            world_max_x: index as f64 + 8.0,
+            world_max_y: 8.0,
+            crs: "fixture-crs".into(),
+            valid_pixel_count: 64,
+            valid_ratio: 1.0,
+            class_histogram: "[64]".into(),
+            image_nodata_ratio: 0.0,
+            image_path: Some(format!("train/images/{index}.tif")),
+            label_path: Some(format!("train/labels/{index}.tif")),
+            source_image_path: "image.tif".into(),
+            source_label_path: "label.png".into(),
+            synthetic: false,
+            parent_patch_id: None,
+            parent_patch_ids: None,
+            augmentation_type: None,
+            augmentation_params: None,
+            augmentation_source_footprint: None,
+            config_hash: "config".into(),
+            source_fingerprint: "source".into(),
+            status: "COMPLETED".into(),
+            rejection_reason: None,
+        }
+    }
+
+    #[test]
+    fn strict_order_rejects_duplicates_and_reverse_keys_across_flushes() {
+        let file = FileFixture::new();
+        let mut writer = ManifestWriter::create(&file.0, MEMORY, 1).unwrap();
+        writer.push(row(128)).unwrap();
+        assert!(writer.rows.is_empty(), "test must cross a flush boundary");
+        assert!(
+            writer
+                .push(row(128))
+                .unwrap_err()
+                .contains("strictly ordered")
+        );
+        assert!(
+            writer
+                .push(row(127))
+                .unwrap_err()
+                .contains("strictly ordered")
+        );
+        let mut previous_scene = row(129);
+        previous_scene.scene_id = "earlier-scene".into();
+        assert!(writer.push(previous_scene).is_err());
+        writer.push(row(129)).unwrap();
+        writer.finish().unwrap();
+        let reader =
+            ParquetRecordBatchReaderBuilder::try_new(fs::File::open(&file.0).unwrap()).unwrap();
+        assert_eq!(reader.metadata().file_metadata().num_rows(), 2);
+    }
+
+    #[test]
+    fn oversized_row_is_rejected_without_retaining_it() {
+        let file = FileFixture::new();
+        let mut writer = ManifestWriter::create(&file.0, MEMORY, 17).unwrap();
+        let mut oversized = row(0);
+        oversized.crs = "x".repeat(MEMORY);
+        assert!(
+            writer
+                .push(oversized)
+                .unwrap_err()
+                .contains("reserved memory")
+        );
+        assert_eq!(writer.row_memory, 0);
+        assert!(writer.rows.is_empty());
+        writer.push(row(0)).unwrap();
+        writer.finish().unwrap();
+    }
+
+    #[test]
+    fn streamed_parquet_rows_are_stable_across_many_bounded_row_groups() {
+        let total = 8193;
+        let mut reference = None;
+        for row_limit in [17, 128, 1024] {
+            let file = FileFixture::new();
+            let mut writer = ManifestWriter::create(&file.0, MEMORY, row_limit).unwrap();
+            for index in 0..total {
+                writer.push(row(index)).unwrap();
+                assert!(writer.rows.len() < row_limit);
+                assert!(writer.row_memory <= MEMORY / 8);
+            }
+            writer.finish().unwrap();
+            let builder =
+                ParquetRecordBatchReaderBuilder::try_new(fs::File::open(&file.0).unwrap()).unwrap();
+            assert_eq!(builder.metadata().file_metadata().num_rows(), total as i64);
+            assert_eq!(
+                builder.metadata().num_row_groups(),
+                (total as usize).div_ceil(row_limit)
+            );
+            let mut seen = 0;
+            let mut digest = Sha256::new();
+            for batch in builder.with_batch_size(31).build().unwrap() {
+                let batch = batch.unwrap();
+                let ids = batch
+                    .column_by_name("patch_id")
+                    .unwrap()
+                    .as_any()
+                    .downcast_ref::<StringArray>()
+                    .unwrap();
+                let x = batch
+                    .column_by_name("pixel_x")
+                    .unwrap()
+                    .as_any()
+                    .downcast_ref::<UInt32Array>()
+                    .unwrap();
+                let y = batch
+                    .column_by_name("pixel_y")
+                    .unwrap()
+                    .as_any()
+                    .downcast_ref::<UInt32Array>()
+                    .unwrap();
+                for i in 0..batch.num_rows() {
+                    assert_eq!(ids.value(i), format!("patch-{seen:08}"));
+                    assert_eq!((x.value(i), y.value(i)), (seen % 128 * 8, seen / 128 * 8));
+                    seen += 1;
+                }
+                // All columns, including nullable fields, must retain their values.
+                for i in 0..batch.num_rows() {
+                    for column in batch.columns() {
+                        digest.update(format!("{:?}", column.slice(i, 1)));
+                    }
+                }
+            }
+            assert_eq!(seen, total);
+            let digest = digest.finalize();
+            if let Some(reference) = reference {
+                assert_eq!(digest, reference);
+            } else {
+                reference = Some(digest);
+            }
+        }
+    }
 }

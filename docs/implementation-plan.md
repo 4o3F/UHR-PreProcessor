@@ -2,7 +2,7 @@
 
 日期：2026-09-29  
 依据：[PRD Draft v1.1](PRD%20v1.md)，重点对应第 48、49、52、54 节。  
-状态：P1.1～P1.7 的合成数据正确性闭环及 P2.1～P2.2 并行执行/预算基础已实现；Phase 1 真实数据验收仍待进行。下一步 P2.3。
+状态：P1.1～P1.7 的合成数据正确性闭环及 P2.1～P2.3 并行执行/预算/受控汇总已实现；Phase 1 真实数据验收仍待进行。下一步 P2.4。
 
 ## 1. 已确认范围与仓库现状
 
@@ -32,7 +32,7 @@
 | 阶段 | 可交付结果 | 主要验收 | 状态 |
 |---|---|---|---|
 | Phase 1 — Correctness First | 串行完整流水线、不可变提取计划、GeoTIFF 输出、Parquet Manifest、独立校验 | AC-01～10、13～16；AC-11 的串行基线 | 合成数据闭环通过；真实数据待验收 |
-| Phase 2 — Parallel Engine | 有限队列、worker 独立句柄、局部性调度、内存预算 | AC-10、11；并行与串行结果一致 | P2.1～P2.2 合成数据验证通过；P2.3～P2.4 待实施与验收 |
+| Phase 2 — Parallel Engine | 有限队列、worker 独立句柄、局部性调度、内存预算 | AC-10、11；并行与串行结果一致 | P2.1～P2.3 合成数据验证通过；P2.4 压力验收待实施 |
 | Phase 3 — Operational Reliability | SQLite 状态、恢复、重试、完整统计、dry-run、benchmark | AC-12；故障注入和输入变更检查 | 未开始 |
 | Phase 4 — Augmentation & Advanced Dataset Planning | Train-only 增强、来源校验、增强限额、改进空间规划 | AC-17～21；回归 AC-01～16 | 未开始 |
 
@@ -330,3 +330,13 @@ GDAL 的 [PNG 驱动文档](https://gdal.org/en/stable/drivers/raster/png.html)�
 - 实际验证：`cargo test --locked --offline` 56 项通过（29 单元、3 Clap、21 CLI/GDAL、3 OTLP），OTLP 本机 TCP 接收器在允许 loopback 的沙箱外执行；`cargo fmt --all -- --check`、`cargo clippy --all-targets --locked --offline -- -D warnings` 通过，src/tests 禁止的直接输出宏为 0。覆盖 bands/dtype/patch/block 权重、footer/cache/线程预留、算术溢出、GDAL cache 错误退出恢复、份额分块、慢汇总持有额度、超大记录/任务拒绝及通道积压后的失败回收。
 - 合成对照：同一 128×128 输入及不可变计划，64/128/256 MiB、4/8/16 MiB cache、4/16 MiB Manifest 缓冲、8/1/4 队列容量、4 workers；均生成 212 条同序 Manifest 记录和相同业务元数据/统计，并通过独立 Validator。DEBUG 采样始终不超可用字节和 outstanding 上限，低预算降低准入；4 MiB Manifest 确认跨 row group flush。48 MiB 预留不足时退出 1，无正式/临时输出，改成 64 MiB 后可重试成功。原 1/2/4 workers 的多场景、旋转 GeoTransform、条带/分块、dtype、mask/nodata 回归保持通过；OTLP 解析确认额度采样最大值、3 类等待及退出零占用。
 - 限制/TODO 与下一步：上述是受控缓冲的估算准入与合成正确性验证，不是进程 RSS 硬上限或吞吐改善证明；GDAL/codec/allocator/SDK 实际开销仍需压力测量。真实业务输入、>10000×20000 大图及 declared budget 容差验收保留 P2.4 TODO；Phase 2 和 PRD 第 54 节仍未完成。下一步 P2.3 验证受控汇总端的稳定顺序及规模行为，进入前先说明详细计划。
+
+### 2026-10-01：P2.3 受控 Manifest 汇总与规模验证
+
+- 交付：每个派发块携带单调序号，主线程按派发顺序接收并核对序号和预期行数；缺失/多余结果在业务统计与 Manifest 汇总前失败。结果消费完才释放完整准入额度，沿用有限队列和慢汇总背压，不新增全量结果排序或无界 reorder map。
+- Manifest：基础记录按 `(scene_id, pixel_y, pixel_x)` 严格递增，保留一个上一条键，跨 row group 拒绝重复、逆序记录并记录 `MANIFEST_ORDER_INVALID`。超大行在保留到行缓冲前拒绝；Row/Arrow/Parquet 仍按 P2.2 的预算检查和有限批次写入。出错继续由提取事务清理临时数据集，不发布正式目录。
+- 遥测：增加 worker 内 `chunk` span 和提取阶段内 `collector` span，错误携带块 ID/worker ID；Manifest 活跃行数和 Row/Arrow/encoder 字节经 tracing 指标事件交给 OpenTelemetry SDK gauge/histogram，flush/退出时 gauge 归零。不在 run.json 保存或手工汇总运行指标；采样不包含 footer、allocator 和整个进程 RSS。
+- 实际验证：`cargo test --locked --offline` 共 61 项通过（34 单元、3 Clap、21 CLI/GDAL、3 OTLP）；`cargo fmt --all -- --check`、`cargo clippy --all-targets --locked --offline -- -D warnings` 通过。OTLP 在允许本机 loopback TCP 的沙箱外运行，解析实际 SDK 输出；`RUST_LOG=off` 下 chunk/collector 与 worker/scene/patch 保持原运行 trace、退出前关闭，Manifest histogram 最大采样不超过预留、退出 gauge 为零。src/tests 的禁止直接输出宏仍为 0。
+- 规模证据：逐行生成 1,024/16,384/65,536 条 JSON 计划，1/2/4 workers 与 1/8/2 队列容量对照；每次逐条核对位置并比较增量 SHA-256，不全量保存输入或结果。128 条任务额度下，活跃结果最多 128 条，预读未汇总任务最多 128 + 32 条预取块 + 1 条 lookahead，均不随总任务数增长。已有确定性乱序完成/慢汇总测试保持通过；缺失/多余结果拒绝汇总并 join worker，初始化/处理/汇总/解析/顺序/panic 错误回收回归通过。
+- Parquet 证据：逐行写入 8,193 条完整 Manifest 记录，以 17/128/1,024 条行上限产生 482/65/9 个 row group；31 条读取批次逐行核对 ID/位置并对全部字段做增量摘要，记录内容和顺序一致，行缓冲始终低于批次上限。已有 1/2/4 workers 多场景 GeoTIFF/Manifest 字节一致及不同预算逻辑记录一致测试继续通过，正式数据集均由独立 Validator 验证。
+- 限制/TODO 与下一步：本步验证的是受控计划/结果/Manifest 活跃缓冲和稳定顺序，不是实际 RSS 压力或吞吐测量。Parquet footer 仍由 P2.2 按计划规模预留，未消除该元数据随 row group 数增加的成本；慢块等待也不意味着吞吐提升。P2.4 需固定 tiled/striped 输入、扩大规模、使用进程资源采集记录实际 RSS/吞吐/队列占用，并声明硬件、存储、压缩、波段和预算容差。真实业务输入、>10000×20000 大图、Phase 3/4 及 PRD 第 54 节验收继续保留 TODO，Phase 2 尚未完成；进入 P2.4 前先说明详细实施计划。

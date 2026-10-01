@@ -154,6 +154,22 @@ pub(crate) fn pipeline_wait(queue: &'static str, seconds: f64) {
         "histogram.uhr.pipeline.wait_seconds" = seconds, queue });
 }
 
+pub(crate) fn manifest_sample(
+    rows: usize,
+    row_bytes: usize,
+    arrow_bytes: usize,
+    encoder_bytes: usize,
+) {
+    let buffered_bytes = row_bytes
+        .saturating_add(arrow_bytes)
+        .saturating_add(encoder_bytes);
+    tracing::event!(target: METRICS_TARGET, tracing::Level::INFO, {
+        "gauge.uhr.manifest.buffered_rows" = rows as u64,
+        "gauge.uhr.manifest.buffered_bytes" = buffered_bytes as u64,
+        "histogram.uhr.manifest.sampled_rows" = rows as u64,
+        "histogram.uhr.manifest.sampled_bytes" = buffered_bytes as u64 });
+}
+
 /// Run a stage with bounded diagnostics and report failure before its span closes.
 pub fn stage<T>(
     name: &'static str,
