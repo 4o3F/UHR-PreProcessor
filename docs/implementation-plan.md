@@ -2,7 +2,7 @@
 
 日期：2026-09-29  
 依据：[PRD Draft v1.1](PRD%20v1.md)，重点对应第 48、49、52、54 节。  
-状态：P1.1～P1.7 的合成数据正确性闭环及 P2.1～P2.3 并行执行/预算/受控汇总已实现；Phase 1 真实数据验收仍待进行。下一步 P2.4。
+状态：P1.1～P1.7 的合成数据正确性闭环及 P2.1～P2.3 并行执行/预算/受控汇总已实现；P2.4 工具、真实标签和完整扫描/规划已实施，恢复 G: 测试后单组 tiled 的九组真实提取/Validator/压力对照通过，striped、全量和正式业务参数仍待验收。P3.1 SQLite 阶段持久化已通过合成验证，下一步 P3.2；Phase 1 完整真实业务验收仍待进行。
 
 ## 1. 已确认范围与仓库现状
 
@@ -32,8 +32,8 @@
 | 阶段 | 可交付结果 | 主要验收 | 状态 |
 |---|---|---|---|
 | Phase 1 — Correctness First | 串行完整流水线、不可变提取计划、GeoTIFF 输出、Parquet Manifest、独立校验 | AC-01～10、13～16；AC-11 的串行基线 | 合成数据闭环通过；真实数据待验收 |
-| Phase 2 — Parallel Engine | 有限队列、worker 独立句柄、局部性调度、内存预算 | AC-10、11；并行与串行结果一致 | P2.1～P2.3 合成数据验证通过；P2.4 压力验收待实施 |
-| Phase 3 — Operational Reliability | SQLite 状态、恢复、重试、完整统计、dry-run、benchmark | AC-12；故障注入和输入变更检查 | 未开始 |
+| Phase 2 — Parallel Engine | 有限队列、worker 独立句柄、局部性调度、内存预算 | AC-10、11；并行与串行结果一致 | P2.1～P2.3 合成验证通过；P2.4 单组 G: tiled 九组对照通过，其余阶段出口 TODO |
+| Phase 3 — Operational Reliability | SQLite 状态、恢复、重试、完整统计、dry-run、benchmark | AC-12；故障注入和输入变更检查 | 用户要求先行推进；P3.1 合成验证通过，P3.2～P3.5 TODO |
 | Phase 4 — Augmentation & Advanced Dataset Planning | Train-only 增强、来源校验、增强限额、改进空间规划 | AC-17～21；回归 AC-01～16 | 未开始 |
 
 每个子步骤应交付可验证的行为和必要测试。完成一个阶段后，记录测试证据、限制和下一阶段入口；尚未通过的要求保留 TODO，不能记为完成。
@@ -340,3 +340,57 @@ GDAL 的 [PNG 驱动文档](https://gdal.org/en/stable/drivers/raster/png.html)�
 - 规模证据：逐行生成 1,024/16,384/65,536 条 JSON 计划，1/2/4 workers 与 1/8/2 队列容量对照；每次逐条核对位置并比较增量 SHA-256，不全量保存输入或结果。128 条任务额度下，活跃结果最多 128 条，预读未汇总任务最多 128 + 32 条预取块 + 1 条 lookahead，均不随总任务数增长。已有确定性乱序完成/慢汇总测试保持通过；缺失/多余结果拒绝汇总并 join worker，初始化/处理/汇总/解析/顺序/panic 错误回收回归通过。
 - Parquet 证据：逐行写入 8,193 条完整 Manifest 记录，以 17/128/1,024 条行上限产生 482/65/9 个 row group；31 条读取批次逐行核对 ID/位置并对全部字段做增量摘要，记录内容和顺序一致，行缓冲始终低于批次上限。已有 1/2/4 workers 多场景 GeoTIFF/Manifest 字节一致及不同预算逻辑记录一致测试继续通过，正式数据集均由独立 Validator 验证。
 - 限制/TODO 与下一步：本步验证的是受控计划/结果/Manifest 活跃缓冲和稳定顺序，不是实际 RSS 压力或吞吐测量。Parquet footer 仍由 P2.2 按计划规模预留，未消除该元数据随 row group 数增加的成本；慢块等待也不意味着吞吐提升。P2.4 需固定 tiled/striped 输入、扩大规模、使用进程资源采集记录实际 RSS/吞吐/队列占用，并声明硬件、存储、压缩、波段和预算容差。真实业务输入、>10000×20000 大图、Phase 3/4 及 PRD 第 54 节验收继续保留 TODO，Phase 2 尚未完成；进入 P2.4 前先说明详细实施计划。
+
+### 2026-10-01：P2.4 真实数据整理准备（压力验收未完成）
+
+- 用户提供真实数据根目录 `/mnt/f/新建NWPU_YRCC_GFICE原有数据`；`selected` 有 37 个 TIFF、约 371 GiB。按用户明确要求委派 agent 盘点标签后，收集 21 个唯一同名 PNG 到 `selected/label`，共 107,259,653 bytes，原文件保留、不重采样或改色。目标盘不允许设置文件时间戳，复制保留内容而不继承源 mtime；来源信息与 SHA-256 保存在 `selected/label/_collection_manifest.json`。
+- 实际验证：全数据目录大小写无关盘点和同名/影像编号/标注 JSON imagePath 检索；复制端及独立 agent 逐对复核文件名、大小、PNG IHDR、SHA-256，21 对均一致，源标签均保留，无临时文件。21 个标签均为 RGB8 PNG，已匹配 TIFF 为 4 波段 UInt16；其中 20 对尺寸一致，尚不代表像素配准或业务类别验收。
+- 异常/TODO：16 个 TIFF 未找到对应 PNG/JSON，清单保留 missing_label；`GF2_PMS2_E111.4_N39.5_20200311_L1A0004667194-MSS2_fuse` 的 selected TIFF 为 40060×30008，交付 PNG/JSON/同目录 TIFF 为 39392×30008，影像原点及 CRS 也不同。原样收集该唯一标签但标 geometry_mismatch，未对其补边或重采样，需核实正确影像来源后才可用于流水线。
+- 下一步与限制：类别 RGB 映射未找到，JSON 类别还包含不统一的命名和字面 `1`，不能据此推断颜色语义；valid_classes、业务阈值和完整配置仍待确认。真实大图已提供，本条替代此前“未提供真实输入”的现状；RSS/吞吐/预算容差、tiled/striped 与 1/2/N worker 对照仍未执行，不宣布 P2.4 或 Phase 2 完成。用户要求先完成数据整理，因此本次先交付配对清单，后续压力实施需使用已核实的配对与显式配置。
+
+### 2026-10-01：GFICE_ORIGINAL 完整数据源只读核查
+
+- 按用户要求检查 `/mnt/g/GFICE_ORIGINAL`，合并 `images/train`、`images/val` 与 `labels/train`、`labels/val` 按 basename 配对，不继承旧 split。37 TIFF 均有唯一同名、尺寸一致的 PNG；另有 1 个不配对 PNG：`GF2_PMS1_E109.0_N40.6_20240130_L1A13642216001.png`。本轮不复制、覆盖或转换数据。
+- 元数据：37 TIFF 的 basename 和尺寸与此前 selected 审计快照一致，全部 4 波段 UInt16，宽 39728～46320、高 29765～33169；30 striped、7 tiled（256×256），均有 GeoTransform/地理 CRS，每波段 nodata=0。CRS 文本有 2 种，后续仍须显式选择米制规划 CRS。`4667194` 新标签为 40060×30008，与新源 TIFF 尺寸一致；仅证明尺寸匹配，不证明内容配准或类别语义。
+- 标签与旧版本：37 个配对 PNG 中 36 RGBA8、1 RGB8；新源可提供此前缺失的全部 16 标签（合计 111,710,365 bytes）。38 个 PNG 共 250,014,231 bytes，逐文件流式 SHA-256 读取全部完成；与旧 21 对的已存摘要比较，20 个不同、唯一同为 RGB8 的 `13540447001` 相同。该比较验证文件内容版本，不证明不同编码下的 RGB 像素或标注语义是否一致。
+- 限制/TODO：本轮 F: 读取返回 ENODEV，selected 对比使用之前保存的审计快照，而非重新验证 F: 内容。完整元数据清单保存 `/tmp/uhr-gfice-original-audit.json`，影像元数据保存 `/tmp/uhr-gfice-image-metadata.json`。当前解析器仅接受 RGB8；接入此源前需明确 RGBA alpha 和 RGB 类别映射契约，不能自动丢弃透明度或覆盖不同版本。既有 train/val 只作路径来源，不作后续空间划分依据。P2.4 的 RSS/吞吐与完整业务验收继续为 TODO。
+
+### 2026-10-01：P2.4 兼容性、压力工具和真实扫描/规划（真实提取仍为 TODO）
+
+- 已按阶段门槛说明详细交付、修改模块、SDK/外部进程资源边界、预算/容差和临时业务参数；新增透明度、符号链接和存储条件处理时先更新说明。用户允许暂定配置，并确认 G: 满载时继续后台复制。
+- 实施：RGB8/完全不透明 RGBA8 的精确映射及 Adam7 回归、指向普通文件的只读视图、混合 3/4/5 波段确定性回归；GDAL cache cap 覆盖标准化/扫描/提取/Validator；nodata 检查保留显式 mask/tuple 语义并去掉重复生成 mask 读取。
+- 运行指标仍由 tracing/OpenTelemetry SDK 聚合导出；独立 `examples/pressure.rs` 接收 SDK，并用 GNU time 记录 RSS/CPU/I/O。配置和颜色清单工具使用 Clap，Rust 禁用直接输出宏检索无匹配。
+- 实际验证：65 项全目标测试、fmt、Clippy 通过；基准工具在混合 3/4/5 波段小场景、6/24 tasks、1/2/4 workers 下输出一致、独立校验通过、受控峰值有界且退出归零，RSS 62.99～66.60 MiB。已有报告不覆盖、无效规模报告失败的检查通过。
+- 真实两大场景已完整检查 2,661,943,114 个 Label 像素，全部 alpha=255，7 种 RGB 使用中性色名临时配置；标准化/扫描得到 10,075 candidates/168 units，规划 9,335 tasks/740 rejected（split 7,895/606/834），扫描/规划峰值 RSS 98,968/62,328 KiB。原有 train/val 未作空间划分依据。
+- 当时的后续安排：G: 原图直接提取因并发满载中断，拟等待本地副本 SHA-256 验证后运行压力矩阵；预声明 256 MiB 预算、64 MiB RSS 和增长容差。当时没有接受真实提取性能结果。该等待安排已由下文的用户延期与清理要求替代，当前无后台自动任务。实际矩阵、G: 正常负载对照、37 场景全量和正式业务配置仍为 TODO，P2.4/Phase 2 不标完成；详细证据见 [P2.4 验证记录](p2.4-validation.md)。
+
+- 用户随后要求只测一组：已停止原双图复制/混合与 tiled 自动测试，保留正在复制的 striped TIFF 前缀并逐块核对后续拷，仅该同名 Image/Label 执行 9 个压力矩阵运行；tiled 实测留作后续 TODO，当前不追加第二张文件。
+
+
+### 2026-10-01：P2.4 用户延期与临时数据清理
+
+- 单图复制在源读取时以 ENOMEM 失败，未完成副本校验或真实提取矩阵；错误不能作为引擎内存预算或性能结论。
+- 用户明确要求不再坚持该图、清理临时数据并向后推进。已停止复制/等待任务，清理 `.work/pressure` 下约 592 MiB 的部分影像、标签缓存、扫描/规划与压力产物以及一次性脚本；未修改原始 F:/G: 数据。失败证据归档 `docs/evidence/p2.4-deferred.json`，此前通过的证据保留。
+- 当前没有后台自动测试；本条替代上一条的后台复制与阶段等待安排。P2.4 真实压力、完整业务参数和全量验收仍为 TODO；按用户明确要求先进入 Phase 3，不标记 Phase 2 出口通过。
+
+### 2026-10-01：P3.1 SQLite 阶段持久化
+
+- 开始前已说明交付行为、模块、事务/流式设计、来源隔离、验收方法和 P2.4 延期风险。新增 `state_store.rs`、版本化 SQL schema，CLI 使用与 tracing 一致的 run ID 保存阶段状态，CI 增加 SQLite 开发库。
+- 工作目录 `state.sqlite` 保存 scene/cache/candidate/unit/assignment/task/run/error 及带 SHA-256 的产物引用，数据库不保存像素或运行指标；SDK 继续负责运行测量。配置与源指纹隔离上下文，重复阶段幂等，冻结任务和 split 不允许同上下文改写。阶段导入使用事务、外键和逐条 JSONL；未知数据库应用/版本拒绝覆盖。
+- 验证：`cargo test --all-targets --locked --offline` 通过 68 项（36 library、3 Clap、25 GDAL CLI、3 OTLP、1 压力计划）；新增跨命令持久化/重复导入/策略隔离、末尾外键故障事务回滚、未知 schema 保留原库测试。完整流水线、混合波段、空间与遥测回归均通过；格式、Clippy、diff 检查通过，禁用输出宏无匹配。详细行为和证据见 [P3.1 验证记录](p3.1-validation.md)。
+- 限制与下一步：本步只保存阶段快照，任务仍 PLANNED、attempts=0；P3.2 实施任务状态和有限重试。文件发布与数据库提交、崩溃遗留 RUNNING、恢复输出复核和工作目录并发保护归 P3.3；dry-run/严格源 checksum/故障恢复对照归 P3.4/P3.5。P2.4 真实压力继续延期，不宣布 Phase 3 或第一版完成。
+
+### 2026-10-01：按用户约定只使用 PNG 的 RGB 三通道
+
+- 开始前已说明调整模块、逐行/Adam7 的 RGB 映射边界和验收方法。用户明确无需考虑 PNG alpha，因此删除普通和 Adam7 解码路径的 alpha=255 限制；仅提取原始 RGB 映射类别，不依据透明度过滤像素或合成背景。保留对现有带 alpha PNG 文件的解码，TIFF 多光谱波段和 nodata/mask 处理不变。
+- `profile_labels` 改为只统计 RGB 及像素数，报告颜色字段由 `rgba` 四元素变为 `rgb` 三元素；不同 alpha 的相同 RGB 合并计数。README 和 P2.4 当前契约同步更新；历史真实盘点证据保持原样。此约定替代先前要求 alpha=255 的处理策略。
+- 验证：完整 `cargo test --all-targets --locked --offline` 通过 68 项，随后新增的 `cargo test --example profile_labels --locked --offline` 通过 1 项颜色合并验证。RGB 与 alpha=0/1/254/255 输入生成相同 class TIFF，透明 Adam7 映射正确；透明像素中的未知 RGB 仍失败并保留原缓存。格式、Clippy 与 diff 检查通过，标签解码和颜色盘点已无 alpha 像素读取或直接输出宏。
+- 限制与下一步：未读取真实大图，真实压力验收仍延期；下一步继续 P3.2，开始前另行说明详细计划。
+
+### 2026-10-01：恢复单组 G: 真实 tiled 提取与压力验证
+
+- 用户明确恢复 G: 数据测试；开始前说明单组直接读取、窗口探针、64/256/1024 tasks × 1/2/4 workers、256 MiB 预算、64 MiB RSS/增长容差及独立验证方法。不再复制完整 TIFF；选择已盘点颜色的 E108.5/N40.8 tiled 场景，原 train/val 仅作为源路径，PNG 只使用 RGB。
+- 最新 release 二进制构建成功，完整扫描得到 4720 candidates/80 units，冻结 4130 tasks/590 rejected（split=3601/208/321）。扫描 CLI 总耗时 10.05 秒、峰值 RSS 96.47 MiB；规划 1.30 秒、60.54 MiB，均包含 P3.1 状态快照。
+- 九组真实提取与独立 Validator 全部通过，同规模各 workers 的文件内容摘要完全一致；SDK 受控占用符合容量且退出归零。提取峰值 RSS 104.38～142.87 MiB，Validator 101.66～106.91 MiB；固定 workers 的规模增长为 3.55/15.27/14.87 MiB，符合预声明容差。没有重置 OS 缓存，不把观测吞吐解释为隔离加速比或设备带宽。
+- SQLite 四份状态库完整性和外键检查通过，20 次 CLI run 全部 COMPLETED，无 error；基础库保存全量计划与候选，压力子集只记录冻结计划和产物引用。20 份原始 OTLP 包和日志保留，通过校验的临时 dataset 已自动清理；当前没有后台测试任务。
+- 证据归档 [p2.4-g-direct-tiled.json](evidence/p2.4-g-direct-tiled.json)，实际记录见 [单组 G: 验证](p2.4-g-direct-validation.md)。本条替代单组真实 tiled 子集的延期状态；striped、完整计划、37 场景和生产业务验收仍为 TODO，不宣布 P2.4/Phase 2 或第一版完成。下一步 P3.2，开始前另行说明计划。

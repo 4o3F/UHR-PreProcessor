@@ -1,0 +1,47 @@
+# Engineering template using colors inventoried from two GF-2 scenes.
+# RGB names are neutral placeholders; replace classes/thresholds for business use.
+# Temporary inputs were cleared; select verified Image/Label pairs and adjust paths before reuse.
+[input]
+images_dir = "../.work/pressure/real/local-striped/images"
+labels_dir = "../.work/pressure/real/local-striped/labels"
+
+[classes]
+valid_classes = ["rgb_0_0_0", "rgb_0_0_255", "rgb_0_255_0", "rgb_0_255_255", "rgb_255_0_0", "rgb_255_0_255", "rgb_255_255_0"]
+mapping = [
+  { id = 0, name = "rgb_0_0_0", rgb = [0, 0, 0] },
+  { id = 1, name = "rgb_0_0_255", rgb = [0, 0, 255] },
+  { id = 2, name = "rgb_0_255_0", rgb = [0, 255, 0] },
+  { id = 3, name = "rgb_0_255_255", rgb = [0, 255, 255] },
+  { id = 4, name = "rgb_255_0_0", rgb = [255, 0, 0] },
+  { id = 5, name = "rgb_255_0_255", rgb = [255, 0, 255] },
+  { id = 6, name = "rgb_255_255_0", rgb = [255, 255, 0] },
+]
+
+[patch]
+min_valid_ratio = 0.0
+
+[spatial]
+planning_crs = "+proj=aeqd +lat_0=39.5 +lon_0=109 +datum=WGS84 +units=m +no_defs"
+
+[split]
+seed = 7
+guard_distance = { value = 512.0, unit = "meters" }
+
+[image_filter]
+max_nodata_ratio = 1.0
+
+[augmentation]
+mode = "none"
+
+[output]
+root = "../.work/pressure/real/local-striped/unused-output"
+
+[work]
+root = "../.work/pressure/real/local-striped/plan"
+
+[performance]
+workers = 1
+memory_budget = 256
+gdal_cache_mb = 32
+manifest_buffer_mb = 8
+queue_capacity = 2

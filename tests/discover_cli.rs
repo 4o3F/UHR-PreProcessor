@@ -10,6 +10,190 @@ use serde_json::Value;
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
+#[test]
+fn state_ledger_persists_stages_without_duplicates_and_separates_policies() {
+    use rusqlite::Connection;
+    let fixture = Fixture::with_size(64);
+    let policy = fixture.configure_small_patches();
+    fixture.write_label_with_size(64, &[255, 0, 0].repeat(64 * 64));
+    for command in ["scan", "plan", "plan", "extract", "validate-base"] {
+        let result = fixture.run(command);
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
+    let connection = Connection::open(fixture.0.join(".work/state.sqlite")).unwrap();
+    let count = |table: &str| -> i64 {
+        connection
+            .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
+            .unwrap()
+    };
+    let plan: Value =
+        serde_json::from_slice(&fs::read(fixture.0.join(".work/plan.json")).unwrap()).unwrap();
+    assert_eq!(count("datasets"), 1);
+    assert_eq!(count("scenes"), 1);
+    assert_eq!(count("label_cache"), 1);
+    assert_eq!(count("candidates"), 64);
+    assert_eq!(count("spatial_units"), 4);
+    assert_eq!(count("split_assignment"), 4);
+    assert_eq!(
+        count("extraction_tasks"),
+        plan["task_count"].as_i64().unwrap()
+    );
+    assert_eq!(count("runs"), 5);
+    assert_eq!(count("stages"), 5);
+    assert_eq!(count("errors"), 0);
+    let unfinished: i64 = connection
+        .query_row(
+            "SELECT count(*) FROM runs WHERE status!='COMPLETED'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(unfinished, 0);
+    let planned: i64 = connection
+        .query_row(
+            "SELECT count(*) FROM extraction_tasks WHERE status='PLANNED' AND attempts=0",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(planned, count("extraction_tasks")); // Task execution transitions are P3.2.
+    let integrity: String = connection
+        .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(integrity, "ok");
+    let mut refs = connection
+        .prepare("SELECT path,sha256,size_bytes FROM artifacts")
+        .unwrap();
+    let rows = refs
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, i64>(2)?,
+            ))
+        })
+        .unwrap();
+    use sha2::{Digest, Sha256};
+    for row in rows {
+        let (path, sha, size) = row.unwrap();
+        let bytes = fs::read(path).unwrap();
+        assert_eq!(bytes.len() as i64, size);
+        assert_eq!(format!("{:x}", Sha256::digest(bytes)), sha);
+    }
+    drop(refs);
+    fs::write(
+        fixture.0.join("config.toml"),
+        policy + "\n[performance]\nworkers = 2\n",
+    )
+    .unwrap();
+    assert!(fixture.run("plan").status.success());
+    assert_eq!(count("datasets"), 1);
+    let original = fs::read_to_string(fixture.0.join("config.toml")).unwrap();
+    fs::write(
+        fixture.0.join("config.toml"),
+        original.replace("[split]", "[split]\nseed = 19"),
+    )
+    .unwrap();
+    assert!(fixture.run("scan").status.success());
+    assert_eq!(count("datasets"), 2);
+    assert_eq!(count("candidates"), 128);
+    fs::write(fixture.0.join("labels/scene.png"), b"corrupt PNG").unwrap();
+    assert!(!fixture.run("discover").status.success());
+    assert_eq!(count("errors"), 1);
+    let error_stage: String = connection
+        .query_row("SELECT stage FROM errors", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(error_stage, "discover");
+}
+
+#[test]
+fn state_snapshot_rolls_back_on_late_foreign_key_failure() {
+    use rusqlite::Connection;
+    use sha2::{Digest, Sha256};
+    use uhr_preprocessor::{config::LoadedConfig, discovery::discover, state_store::StateStore};
+    let fixture = Fixture::with_size(64);
+    fixture.configure_small_patches();
+    fixture.write_label_with_size(64, &[255, 0, 0].repeat(64 * 64));
+    assert!(fixture.run("scan").status.success());
+    let config_path = fixture.0.join("config.toml");
+    let config = LoadedConfig::load(&config_path).unwrap();
+    let catalogue = discover(&config).unwrap();
+    let mut store = StateStore::open(&config.work_root.join("state.sqlite")).unwrap();
+    store
+        .begin_run("rollback-test", "scan", &config, &config_path)
+        .unwrap();
+    store.catalogue("rollback-test", &catalogue).unwrap();
+    let candidates = config.work_root.join("candidates.jsonl");
+    let mut bytes = fs::read_to_string(&candidates).unwrap();
+    let mut bad: Value = serde_json::from_str(bytes.lines().next().unwrap()).unwrap();
+    bad["candidate_id"] = "invalid-late-candidate".into();
+    bad["scene_id"] = "missing-scene".into();
+    bytes.push_str(&format!("{bad}\n"));
+    fs::write(&candidates, &bytes).unwrap();
+    let scan_path = config.work_root.join("scan.json");
+    let mut scan: Value = serde_json::from_slice(&fs::read(&scan_path).unwrap()).unwrap();
+    scan["candidate_count"] = 65.into();
+    scan["accepted_candidate_count"] = 65.into();
+    scan["candidates_sha256"] = format!("{:x}", Sha256::digest(bytes.as_bytes())).into();
+    fs::write(scan_path, serde_json::to_vec(&scan).unwrap()).unwrap();
+    let error = store
+        .record_stage("rollback-test", "scan", &config, &catalogue, &scan)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("FOREIGN KEY"), "{error}");
+    store
+        .finish_run("rollback-test", "state-snapshot", &Err(error))
+        .unwrap();
+    let connection = Connection::open(config.work_root.join("state.sqlite")).unwrap();
+    let rows: i64 = connection
+        .query_row("SELECT count(*) FROM candidates", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(rows, 64);
+    for table in ["artifacts", "stages"] {
+        let rows: i64 = connection
+            .query_row(
+                &format!("SELECT count(*) FROM {table} WHERE run_id='rollback-test'"),
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(rows, 0);
+    }
+    let status: String = connection
+        .query_row(
+            "SELECT status FROM runs WHERE run_id='rollback-test'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(status, "FAILED");
+}
+
+#[test]
+fn unknown_state_schema_is_rejected_without_overwriting_database() {
+    let fixture = Fixture::new();
+    let db = fixture.0.join(".work/state.sqlite");
+    fs::create_dir_all(db.parent().unwrap()).unwrap();
+    let connection = rusqlite::Connection::open(&db).unwrap();
+    connection.execute_batch("CREATE TABLE unrelated(value TEXT); INSERT INTO unrelated VALUES('keep'); PRAGMA user_version=99;").unwrap();
+    let output = fixture.run("discover");
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("STATE_OPEN_FAILED"));
+    let saved: String = connection
+        .query_row("SELECT value FROM unrelated", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(saved, "keep");
+    let version: i64 = connection
+        .pragma_query_value(None, "user_version", |r| r.get(0))
+        .unwrap();
+    assert_eq!(version, 99);
+    assert!(!fixture.0.join(".work/scenes.json").exists());
+}
+
 struct Fixture(PathBuf);
 
 impl Fixture {
@@ -1353,7 +1537,121 @@ fn overlapping_scenes_are_one_assignment_group() {
 }
 
 #[test]
-fn parallel_workers_reuse_handles_and_deliver_identical_multiscene_datasets() {
+fn labels_map_only_rgb_and_ignore_alpha_in_plain_and_adam7_pngs() {
+    let fixture = Fixture::with_size(8);
+    let rgba: Vec<u8> = (0..64)
+        .flat_map(|i| {
+            if (i / 8 + i % 8) % 2 == 0 {
+                [255, 0, 0, 255]
+            } else {
+                [0, 0, 0, 255]
+            }
+        })
+        .collect();
+    fn write(fixture: &Fixture, pixels: &[u8]) {
+        let mut encoder = png::Encoder::new(
+            fs::File::create(fixture.0.join("labels/scene.png")).unwrap(),
+            8,
+            8,
+        );
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder
+            .write_header()
+            .unwrap()
+            .write_image_data(pixels)
+            .unwrap();
+    }
+    write(&fixture, &rgba);
+    let output = fixture.run("prepare-labels");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let cache_path = fixture.0.join(".work/labels/scene.class.tif");
+    let cache = fs::read(&cache_path).unwrap();
+    let check = || {
+        let dataset = gdal::Dataset::open(&cache_path).unwrap();
+        let pixels = dataset
+            .rasterband(1)
+            .unwrap()
+            .read_as::<u8>((0, 0), (8, 8), (8, 8), None)
+            .unwrap();
+        assert_eq!(
+            pixels.data(),
+            &(0..64)
+                .map(|i| u8::from((i / 8 + i % 8) % 2 == 0))
+                .collect::<Vec<_>>()
+        );
+    };
+    check();
+    let rgb: Vec<_> = rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .flat_map(|pixel| &pixel[..3])
+        .copied()
+        .collect();
+    fixture.write_label_with_size(8, &rgb);
+    assert!(fixture.run("prepare-labels").status.success());
+    check();
+    assert_eq!(fs::read(&cache_path).unwrap(), cache);
+    // The Adam7 fixture exercises channel stride and sparse pass coordinates.
+    fs::write(
+        fixture.0.join("labels/scene.png"),
+        include_bytes!("fixtures/interlaced_rgba_checkerboard_8x8.png"),
+    )
+    .unwrap();
+    assert!(fixture.run("prepare-labels").status.success());
+    check();
+    for alpha in [0, 1, 254] {
+        let mut pixels = rgba.clone();
+        for pixel in pixels.as_chunks_mut::<4>().0 {
+            pixel[3] = alpha;
+        }
+        write(&fixture, &pixels);
+        let output = fixture.run("prepare-labels");
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        check();
+        assert_eq!(fs::read(&cache_path).unwrap(), cache);
+    }
+    fs::write(
+        fixture.0.join("labels/scene.png"),
+        include_bytes!("fixtures/interlaced_rgba_transparent_8x8.png"),
+    )
+    .unwrap();
+    let output = fixture.run("prepare-labels");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    check();
+    // Ignoring alpha must not hide an unknown RGB value in a transparent pixel.
+    let mut invalid = rgba.clone();
+    invalid[4 * 63..4 * 64].copy_from_slice(&[0, 0, 255, 0]);
+    write(&fixture, &invalid);
+    let failed = fixture.run_with_log("prepare-labels", Some("error"));
+    assert_eq!(failed.status.code(), Some(1));
+    let errors = String::from_utf8_lossy(&failed.stderr);
+    assert!(errors.contains("unknown RGB"), "{errors}");
+    assert!(errors.contains("LABEL_SCENE_FAILED"));
+    assert!(errors.contains("scene_id=scene"));
+    assert_eq!(fs::read(&cache_path).unwrap(), cache);
+    assert!(
+        fs::read_dir(fixture.0.join(".work/labels"))
+            .unwrap()
+            .all(|e| !e.unwrap().file_name().to_string_lossy().contains(".tmp-"))
+    );
+}
+
+#[test]
+fn parallel_workers_preserve_mixed_three_four_five_band_scenes() {
     use gdal::raster::{Buffer, RasterCreationOptions};
     use std::collections::BTreeMap;
 
@@ -1382,8 +1680,13 @@ fn parallel_workers_reuse_handles_and_deliver_identical_multiscene_datasets() {
         fixture.0.join("labels/second.png"),
     )
     .unwrap();
+    fs::copy(
+        fixture.0.join("labels/scene.png"),
+        fixture.0.join("labels/third.png"),
+    )
+    .unwrap();
     let policy = fixture.configure_small_patches();
-    for (scene_index, name) in ["scene", "second"].iter().enumerate() {
+    for (scene_index, name) in ["scene", "second", "third"].iter().enumerate() {
         let options = if scene_index == 0 {
             RasterCreationOptions::from_iter(["TILED=NO"])
         } else {
@@ -1395,7 +1698,7 @@ fn parallel_workers_reuse_handles_and_deliver_identical_multiscene_datasets() {
                 fixture.0.join(format!("images/{name}.tif")),
                 64,
                 64,
-                3,
+                3 + scene_index,
                 &options,
             )
             .unwrap();
@@ -1412,7 +1715,7 @@ fn parallel_workers_reuse_handles_and_deliver_identical_multiscene_datasets() {
         image
             .set_spatial_ref(&SpatialRef::from_epsg(32633).unwrap())
             .unwrap();
-        for band_index in 1..=3 {
+        for band_index in 1..=3 + scene_index {
             let mut pixels: Vec<_> = (0..64 * 64)
                 .map(|i| (i + band_index * 1000 + scene_index * 5000) as u16)
                 .collect();
@@ -1454,7 +1757,7 @@ fn parallel_workers_reuse_handles_and_deliver_identical_multiscene_datasets() {
         let logs = String::from_utf8_lossy(&output.stderr);
         assert_eq!(
             logs.matches("worker source handles opened").count(),
-            workers * 2
+            workers * 3
         );
         for id in 0..workers {
             assert!(logs.contains(&format!("worker{{worker_id={id}}}")));

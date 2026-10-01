@@ -6,12 +6,14 @@
 
 ## 当前状态
 
-已完成 P1.1～P1.7 的合成数据闭环，以及 P2.1～P2.3 的连续空间块调度、worker 独立句柄、按字节权重准入和受控 Manifest 汇总。1/2/4 workers 的合成多场景输出一致，不同预算/队列配置的 Manifest 记录及业务统计一致；最多 65,536 条流式计划验证了汇总顺序和受控缓冲上界。真实大图、业务阈值、RSS/吞吐压力验收及恢复/增强仍未完成。
+已完成 P1.1～P1.7 的合成数据闭环，以及 P2.1～P2.3 的连续空间块调度、worker 独立句柄、按字节权重准入和受控 Manifest 汇总。P2.4 已接入真实 GF-2 标签、混合 3/4/5 波段回归与独立压力工具；两个真实大场景已完成全量标签标准化、扫描和规划。恢复 G: 测试后，一组真实 tiled 场景的 64/256/1024 tasks × 1/2/4 workers 九组提取、独立校验和压力对照全部通过；striped、全量与正式业务参数仍待验收。P3.1 已加入 SQLite 阶段状态与产物引用，恢复、重试和增强仍待实施。最多 65,536 条流式计划已验证汇总顺序和受控缓冲上界。
 
 - [产品需求：PRD Draft v1.1](docs/PRD%20v1.md)
 - [实施计划与阶段验收](docs/implementation-plan.md)
 
-按 PRD 第 52 节依次推进：正确性闭环、并行引擎、运行可靠性、训练集增强与高级规划。下一步是 **P2.4：固定输入并行对照与 RSS/吞吐压力验收**；进入前须按 [AGENTS.md](AGENTS.md) 说明每个子步骤的计划与目标。
+按 PRD 第 52 节推进：正确性闭环、并行引擎、运行可靠性、训练集增强与高级规划。用户曾要求暂缓真实压力测试并继续 Phase 3；**P3.1：SQLite 状态持久化** 已通过合成验证，下一步是 P3.2 任务状态转换与有限重试。随后按用户要求补做的单组 G: tiled 压力验证已通过，详见 [实际记录](docs/p2.4-g-direct-validation.md)；P2.4 的其余出口仍为 TODO，每个子步骤均按 [AGENTS.md](AGENTS.md) 说明计划与目标。
+
+构建需要 Rust 工具链、`pkg-config`、GDAL 和 SQLite 开发库；Ubuntu 可安装 `libgdal-dev gdal-bin libsqlite3-dev`。CI 使用相同系统依赖，SQLite 与 GDAL 共用系统库。
 
 ## 配置检查
 
@@ -33,13 +35,15 @@ cargo run --locked -- check-config --config examples/fixture.toml
 
 该命令校验配置，并通过 tracing INFO 事件报告内容策略的 SHA-256 哈希和类别数。源文件快速指纹使用规范路径、大小和修改时间，并覆盖 TIFF 的 `.msk`/`.aux.xml` sidecar；它不能代替严格内容校验。
 
-将真实 TIFF 与 RGB8 PNG 放入配置指定的目录后，运行：
+将真实 TIFF 与包含 RGB 三通道的 PNG 标签放入配置指定的目录后，运行（允许指向普通文件的符号链接，断链报错；标签若另含 alpha，直接忽略）：
 
 ```sh
 cargo run --locked -- discover --config path/to/config.toml
 ```
 
-命令只读栅格元数据，并将排序后的场景目录写入工作目录的 `scenes.json`。它核对影像和标签尺寸、地理变换及 CRS，并报告波段 dtype、nodata、块大小、压缩方式和重叠分组。默认要求所有影像使用同一米制投影 CRS；若输入包含经纬度或多个 CRS，在 `[spatial]` 中指定例如 `planning_crs = "EPSG:32633"` 的适用米制投影。工具只转换用于规划的 footprint，不重采样源影像；超出所选投影适用范围的数据会失败。
+命令逐组按同名配对 Image/Label，从每张 TIFF 读取 GeoTransform、CRS、尺寸、波段 dtype、nodata、块大小和压缩方式，核对对应 PNG 的尺寸，并将排序后的场景目录及重叠分组写入工作目录的 `scenes.json`。源影像的空间信息不由配置指定。当前 PNG 标签按与对应 TIFF 逐像素对齐的输入约定处理，标准化缓存继承该 TIFF 的地理参考；尺寸核对本身不证明标注内容已配准。
+
+`[spatial]` 配置空间划分策略及空间单元大小，`planning_crs` 指定跨场景比较 footprint、距离和 guard 的统一目标坐标系，不覆盖任一源 TIFF 的 CRS 或 GeoTransform。默认可直接使用所有影像共有的米制投影 CRS；若输入包含经纬度或多个 CRS，目前需要指定例如 `planning_crs = "EPSG:32633"` 的适用米制投影。工具只转换用于规划的 footprint，不重采样源影像；超出所选投影适用范围的数据会失败。
 
 标签标准化命令：
 
@@ -47,7 +51,7 @@ cargo run --locked -- discover --config path/to/config.toml
 cargo run --locked -- prepare-labels --config path/to/config.toml
 ```
 
-它将 RGB8 PNG 精确映射为 `.work/labels/*.class.tif`，按 class ID 上限选择 UInt8/UInt16，继承 TIFF 的地理参考。普通和 Adam7 交错 PNG 都按行处理；未知颜色或损坏文件会失败，不发布可复用的新缓存。
+它将 PNG 的 RGB8 三通道精确映射为 `.work/labels/*.class.tif`，按 class ID 上限选择 UInt8/UInt16，继承 TIFF 的地理参考。文件若含 alpha，忽略该通道，原始 RGB 值照常参与映射，不依据透明度丢弃像素或合成背景。普通和 Adam7 交错 PNG 都按行处理；未知 RGB（包括透明像素中的 RGB）或损坏文件会失败，不发布可复用的新缓存。Image 可混合 3/4/5 波段场景，每个场景独立保留原始波段顺序和 dtype，不做 RGB 通道转换。
 
 候选扫描命令：
 
@@ -92,7 +96,7 @@ queue_capacity = 2        # 每个 worker、每个方向的空间块队列容量
 
 每个块携带稳定序号，汇总前核对序号及实际返回记录数；缺失或多余结果直接失败。基础 Manifest 按 `(scene_id, pixel_y, pixel_x)` 严格递增，跨批次拒绝重复或逆序记录，只保留上一条排序键和有限写入批次，不收集全部结果进行排序。慢块会阻塞后续汇总并产生背压。`chunk`/`collector` span 提供块上下文，Manifest 活跃行数和 Row/Arrow/编码缓冲的字节采样通过 tracing-opentelemetry 导出；SDK histogram 保存采样分布，退出时 gauge 归零。这些采样不包括 Parquet footer、分配器等进程内存，不代表 RSS。
 
-预算是准入估算，覆盖受控缓冲和预留，尚不等于实际进程 RSS 的硬上限。GDAL/编解码器、分配器、SDK 与操作系统的实际开销，以及大图 RSS/吞吐/队列压力验收仍属 P2.4 TODO。GDAL cache 是进程全局资源；库模式会互斥自身提取并恢复上限，嵌入方需要协调进程中其他 GDAL 使用方。
+预算是准入估算，覆盖受控缓冲和预留，尚不等于实际进程 RSS 的硬上限。GDAL/编解码器、分配器、SDK 与操作系统的实际开销需独立测量，大图提取压力验收仍属 P2.4 TODO。GDAL cache 上限同时用于标签标准化、候选扫描、提取和独立校验；它是进程全局资源，库模式会互斥自身的这些阶段并恢复上限，嵌入方需要协调进程中其他 GDAL 使用方。
 
 基础数据集的独立校验与一键执行：
 
@@ -103,6 +107,16 @@ cargo run --locked -- run --config path/to/config.toml
 ```
 
 `validate-base` 从正式输出重新读取 Manifest 与 Image/Label，逐窗口核对源像素、class histogram、GeoTransform/CRS、nodata/mask 和输出文件集合，再对不同 split 的实际 footprint 执行相交与 guard 检查。`validate` 在当前仅支持 `augmentation.mode=none` 的基础模式中执行同一校验；`stats` 先校验再通过 tracing 报告统计，机器读取使用 `metadata/stats.json`。`run` 串起全流水线，运行指标通过 OpenTelemetry 与 tracing 记录；`run.json` 保留软件版本、配置哈希和计划来源，tracing INFO 事件报告验证计数和数据集路径。当前空间校验最多支持 250,000 个交付 patch，超出时明确失败。
+
+## 阶段状态
+
+除 `check-config` 外，流水线 CLI 在配置的工作目录建立 `state.sqlite`。数据库保存 scene、标签缓存、候选、空间单元、split assignment、计划任务、命令结果、阶段汇总、错误以及阶段产物的路径、大小和 SHA-256，不保存像素。运行 ID 与 tracing span 一致；耗时、吞吐和资源指标继续由 OpenTelemetry SDK 导出。
+
+数据库按内容配置哈希和排序后的源指纹区分上下文；改变 workers 等执行参数可复用同一上下文，改变内容策略或输入会保留旧记录并建立新上下文。候选、空间单元、任务记录和 split 不允许在同一上下文中被悄悄改写。阶段导入使用事务、外键检查和有界逐行读取；失败回滚整个阶段快照。schema 版本和应用标识不匹配时拒绝打开，不覆盖已有数据库。
+
+本步只记录已发布阶段。`scan`/`plan` 导入候选和任务；仅在新工作目录执行已有计划的 `extract` 时保存计划及输出产物引用，不补造缺失的扫描记录。任务保持 `PLANNED`，尚不更新逐 patch 执行状态或提供恢复/重试命令。阶段文件发布与数据库提交尚非一个原子操作；数据库写入失败返回非零，但先前发布的阶段文件可能仍存在。崩溃留下的 `RUNNING`、输出复核和工作目录并发保护由 P3.2/P3.3 处理。配置解析或数据库打开失败只通过 tracing 报告，因为此时还没有可写的运行记录。
+
+库调用不自动持久化；嵌入方可显式使用 `state_store::StateStore`。验收证据和限制见 [P3.1 验证记录](docs/p3.1-validation.md)。
 
 ## 日志
 
@@ -135,7 +149,26 @@ SDK 自动聚合 `uhr.commands`、`uhr.stages` counter 和 `uhr.command.duration
 
 提取另外导出 `uhr.pipeline.inflight_bytes`、`uhr.pipeline.outstanding_chunks` gauge，以及 `uhr.pipeline.admitted_bytes`、`uhr.pipeline.admitted_chunks`、`uhr.pipeline.wait_seconds` histogram。等待指标用 `queue=task/write/collect` 区分派发、结果发送与顺序收集；字节值表示准入估算，不能用作 RSS。SDK 负责聚合，退出前的占用 gauge 归零，histogram 保留运行期间采样的最大值。
 
-命令成功或失败后都会关闭运行 span 并 flush/shutdown SDK；导出失败记录诊断信息，保持原有业务退出码。运行指标不再回写 `run.json`。OpenTelemetry SDK 不会自动采集峰值 RSS；进程资源接收器/基准工具的接入及真实大图内存验收仍为 TODO。
+命令成功或失败后都会关闭运行 span 并 flush/shutdown SDK；导出失败记录诊断信息，保持原有业务退出码。运行指标不再回写 `run.json`。OpenTelemetry SDK 不会自动采集峰值 RSS；独立压力工具通过 GNU time 采集进程资源，同时接收 SDK 指标，真实大图提取验收仍待完成。
+
+## 压力验证
+
+Linux 环境需 GNU time。工具只在新报告目录中创建计划子集和测试输出，校验与跨 worker 摘要比对通过后删除自己的测试输出；配置的原始输入和完整基础计划保留。`--prepare` 测量包含标签标准化的全量扫描以及规划；省略时使用已冻结的基础计划。
+
+```sh
+cargo build --release --locked --bins --examples
+target/release/examples/profile_labels --labels-dir path/to/labels --report colors.json
+target/release/examples/pressure --config path/to/config.toml \
+  --report-dir path/to/new-report --prepare \
+  --workers 1,2,4 --task-counts 64,256,1024 \
+  --rss-tolerance-mb 64 --rss-growth-tolerance-mb 64
+```
+
+颜色清单逐行读取 PNG 的 RGB 三通道并忽略 alpha，颜色记录使用三元素 `rgb` 数组及像素数；默认全量扫描，`--max-rows` 非零生成明确标记为 partial 的清单，目前此清单工具仅支持非交错 PNG。`examples/gfice-pressure.toml` 是单组 striped 场景的工程配置模板（颜色表来自已完整盘点的两个场景），使用中性色名、全部类别有效、min_valid_ratio=0、max_nodata_ratio=1；它不提供业务类别语义或生产阈值。模板指向的临时输入目录已按用户要求清理，后续测试需提供已校验的完整 Image/Label 配对并调整路径；目前没有后台复制或自动压力任务。
+
+压力工具在每个已占用 split 内均匀选取确定性任务，排除行记录为 `BENCHMARK_NOT_SELECTED`，保留空间分配、源指纹和新的内容哈希；`--task-counts 0` 执行完整计划。报告 `pressure.json` 和原始 OTLP protobuf 包含 SDK 阶段时长、吞吐、准入/队列/Manifest 采样峰值和退出 gauge，以及 GNU time 的 RSS、CPU、I/O block 计数。字节容量与行数上限由 SDK gauge 导出，不手工聚合进 `run.json`。报告还记录原始 TIFF 的 block/压缩/波段、符号链接解析后的存储挂载、硬件、全量/实际任务数、业务统计及逐文件内容摘要（排除执行来源 `run.json`）。输出 MB/s 是逻辑交付量，不是物理设备吞吐；I/O block 计数不能证明设备带宽。
+
+验收要求：各 workers 输出相同并通过独立校验；SDK 受控峰值不超容量且退出归零；提取与校验 RSS 不超过配置预算加预声明容差；固定 workers 的提取 RSS 从最小到最大任务规模的增长不超预声明容差。子集测试不能替代 37 场景全量、生产类别/阈值、配准和存储压力验收。当前证据与剩余 TODO 见 [P2.4 记录](docs/p2.4-validation.md)。
 
 ## 许可证
 

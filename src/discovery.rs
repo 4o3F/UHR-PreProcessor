@@ -289,9 +289,11 @@ pub fn read_png_metadata(path: &Path) -> Result<PngMetadata, String> {
     if info.width == 0 || info.height == 0 {
         return Err(format!("PNG has zero dimensions: {}", path.display()));
     }
-    if info.color_type != ColorType::Rgb || info.bit_depth != BitDepth::Eight {
+    if !matches!(info.color_type, ColorType::Rgb | ColorType::Rgba)
+        || info.bit_depth != BitDepth::Eight
+    {
         return Err(format!(
-            "PNG must be exact RGB8: {} is {:?}/{:?}",
+            "PNG must be exact RGB8 or RGBA8: {} is {:?}/{:?}",
             path.display(),
             info.color_type,
             info.bit_depth
@@ -353,8 +355,7 @@ fn collect(
         {
             continue;
         }
-        if !entry
-            .metadata()
+        if !fs::metadata(&path)
             .map_err(|e| format!("source {}: {e}", path.display()))?
             .is_file()
         {
@@ -500,6 +501,30 @@ root = "out"
     }
 
     #[test]
+    #[cfg(unix)]
+    fn symlink_views_preserve_source_identity_and_reject_broken_links() {
+        let source = Fixture::new();
+        source.geotiff("a", 2, 2, Some([500000., 1., 0., 1000000., 0., -1.]), 32633);
+        source.rgb_png("a", 2, 2);
+        let view = Fixture::new();
+        for (dir, name) in [("images", "a.tif"), ("labels", "a.png")] {
+            std::os::unix::fs::symlink(source.0.join(dir).join(name), view.0.join(dir).join(name))
+                .unwrap();
+        }
+        let original = discover(&source.config()).unwrap();
+        let linked = discover(&view.config()).unwrap();
+        assert_eq!(
+            original.scenes[0].source_fingerprint,
+            linked.scenes[0].source_fingerprint
+        );
+        fs::remove_file(source.0.join("images/a.tif")).unwrap();
+        assert!(view.pair().unwrap_err().contains("source"));
+        std::os::unix::fs::symlink(&source.0, view.0.join("images/directory.tif")).unwrap();
+        fs::remove_file(view.0.join("images/a.tif")).unwrap();
+        assert!(view.pair().unwrap_err().contains("source is not a file"));
+    }
+
+    #[test]
     fn rejects_empty_unpaired_and_duplicate_stems() {
         let f = Fixture::new();
         assert!(f.pair().unwrap_err().contains("no TIFF"));
@@ -511,7 +536,7 @@ root = "out"
     }
 
     #[test]
-    fn png_header_preflight_accepts_rgb8_and_rejects_other_color_types() {
+    fn png_header_preflight_accepts_rgb8_rgba8_and_rejects_other_color_types() {
         let f = Fixture::new();
         let path = f.0.join("labels/a.png");
         let file = fs::File::create(&path).unwrap();
@@ -541,7 +566,20 @@ root = "out"
             .unwrap()
             .write_image_data(&[0; 4])
             .unwrap();
-        assert!(read_png_metadata(&path).unwrap_err().contains("exact RGB8"));
+        assert_eq!(read_png_metadata(&path).unwrap().width, 1);
+        let mut encoder = png::Encoder::new(fs::File::create(&path).unwrap(), 1, 1);
+        encoder.set_color(ColorType::Grayscale);
+        encoder.set_depth(BitDepth::Eight);
+        encoder
+            .write_header()
+            .unwrap()
+            .write_image_data(&[0])
+            .unwrap();
+        assert!(
+            read_png_metadata(&path)
+                .unwrap_err()
+                .contains("exact RGB8 or RGBA8")
+        );
         fs::write(&path, b"not a PNG").unwrap();
         assert!(read_png_metadata(&path).is_err());
         fs::write(

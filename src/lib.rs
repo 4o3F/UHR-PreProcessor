@@ -9,4 +9,5 @@ pub mod logging;
 pub mod manifest;
 mod scheduler;
 pub mod split_plan;
+pub mod state_store;
 pub mod validator;

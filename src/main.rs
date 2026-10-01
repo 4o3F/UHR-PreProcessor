@@ -10,7 +10,8 @@ use clap::{Parser, Subcommand};
 
 use uhr_preprocessor::{
     candidate_scan::scan, config::LoadedConfig, discovery::discover, extraction::extract,
-    label_cache::prepare_labels, logging, split_plan::plan, validator::validate_base,
+    label_cache::prepare_labels, logging, split_plan::plan, state_store::StateStore,
+    validator::validate_base,
 };
 
 #[derive(Parser)]
@@ -88,7 +89,7 @@ fn main() -> process::ExitCode {
             tracing::warn!(stage = "telemetry", error_code, %error, "telemetry configuration fallback");
         }
         tracing::info!(stage = "cli", "command started");
-        let result = run(cli);
+        let result = run(cli, &run_id);
         logging::command_metrics(command, if result.is_ok() { "success" } else { "error" },
             started.elapsed().as_secs_f64());
         match result {
@@ -117,12 +118,76 @@ fn run(
         config: path,
         command,
     }: Cli,
+    run_id: &str,
 ) -> Result<(), String> {
     let config = logging::stage("config", "CONFIG_FAILED", || {
-        LoadedConfig::load(path).map_err(|e| e.to_string())
+        LoadedConfig::load(&path).map_err(|e| e.to_string())
     })?;
     tracing::debug!(stage = "config", config_hash = %config.config_hash, "configuration loaded");
+    if matches!(command, Command::CheckConfig) {
+        tracing::info!(stage="check-config", config_hash=%config.config_hash, classes=config.classes.len(), "configuration validated");
+        return Ok(());
+    }
+    let mut store = logging::stage("state-open", "STATE_OPEN_FAILED", || {
+        StateStore::open(&config.work_root.join("state.sqlite")).map_err(|e| e.to_string())
+    })?;
+    store
+        .begin_run(run_id, command.name(), &config, &path)
+        .map_err(|e| e.to_string())?;
+    let mut last_stage = "discover";
+    let result = (|| {
+        let catalogue = discover(&config)?;
+        last_stage = "state-catalogue";
+        store
+            .catalogue(run_id, &catalogue)
+            .map_err(|e| e.to_string())?;
+        let mut state = RunState {
+            store: &mut store,
+            run_id,
+            catalogue: &catalogue,
+            config: &config,
+            current_stage: command.name(),
+        };
+        let result = execute(command, &mut state);
+        last_stage = state.current_stage;
+        result
+    })();
+    if let Err(error) = store.finish_run(run_id, last_stage, &result) {
+        tracing::error!(error_code="STATE_FINALIZE_FAILED",%error,"could not persist command outcome");
+        if result.is_ok() {
+            return Err(error.to_string());
+        }
+    }
+    result
+}
+
+struct RunState<'a> {
+    store: &'a mut StateStore,
+    run_id: &'a str,
+    catalogue: &'a uhr_preprocessor::discovery::SceneCatalogue,
+    config: &'a LoadedConfig,
+    current_stage: &'static str,
+}
+
+impl RunState<'_> {
+    fn record<T: serde::Serialize>(
+        &mut self,
+        stage: &'static str,
+        summary: &T,
+    ) -> Result<(), String> {
+        self.current_stage = "state-snapshot";
+        logging::stage("state-snapshot", "STATE_SNAPSHOT_FAILED", || {
+            self.store
+                .record_stage(self.run_id, stage, self.config, self.catalogue, summary)
+                .map_err(|e| e.to_string())
+        })
+    }
+}
+
+fn execute(command: Command, state: &mut RunState<'_>) -> Result<(), String> {
+    let config = state.config;
     let stage = command.name();
+    state.current_stage = stage;
     match command {
         Command::CheckConfig => {
             tracing::info!(stage, config_hash = %config.config_hash, classes = config.classes.len(),
@@ -130,14 +195,19 @@ fn run(
             Ok(())
         }
         Command::Discover => {
-            let catalogue = discover(&config)?;
-            let destination = publish_catalogue(&config, &catalogue)?;
+            let catalogue = state.catalogue;
+            let destination = publish_catalogue(config, catalogue)?;
+            state.record(stage, catalogue)?;
             tracing::info!(stage, scenes = catalogue.scenes.len(), catalogue = %destination.display(),
                 "catalogue published");
             Ok(())
         }
         Command::PrepareLabels => {
-            let result = prepare_labels(&config)?;
+            let result = prepare_labels(config)?;
+            state.record(
+                stage,
+                &serde_json::json!({"written":result.written,"reused":result.reused}),
+            )?;
             tracing::info!(
                 stage,
                 labels_written = result.written,
@@ -147,7 +217,8 @@ fn run(
             Ok(())
         }
         Command::Scan => {
-            let result = scan(&config)?;
+            let result = scan(config)?;
+            state.record(stage, &result)?;
             tracing::info!(
                 stage,
                 candidates = result.candidate_count,
@@ -158,20 +229,23 @@ fn run(
             Ok(())
         }
         Command::Plan => {
-            let result = plan(&config)?;
+            let result = plan(config)?;
+            state.record(stage, &result)?;
             tracing::info!(stage, planned = result.task_count, rejected = result.rejected_count,
                 split_counts = ?result.split_counts, "extraction plan frozen");
             Ok(())
         }
         Command::Extract => {
-            let result = extract(&config)?;
+            let result = extract(config)?;
+            state.record(stage, &result)?;
             tracing::info!(stage, completed = result.completed_count,
                 rejected_nodata = result.rejected_nodata_count, dataset = %config.output_root.display(),
                 "dataset extracted");
             Ok(())
         }
         Command::ValidateBase | Command::Validate => {
-            let result = validate_base(&config)?;
+            let result = validate_base(config)?;
+            state.record("validate-base", &result)?;
             tracing::info!(
                 stage,
                 validated = result.completed_count,
@@ -182,7 +256,9 @@ fn run(
             Ok(())
         }
         Command::Stats => {
-            validate_base(&config)?;
+            let validation = validate_base(config)?;
+            state.record("validate-base", &validation)?;
+            state.current_stage = stage;
             let stats = logging::stage("stats", "STATS_FAILED", || {
                 let bytes = fs::read(config.output_root.join("metadata/stats.json"))
                     .map_err(|e| format!("read validated stats: {e}"))?;
@@ -194,14 +270,17 @@ fn run(
             Ok(())
         }
         Command::Run => {
-            let catalogue = discover(&config)?;
-            publish_catalogue(&config, &catalogue)?;
-            prepare_labels(&config)?;
-            scan(&config)?;
-            plan(&config)?;
-            extract(&config)?;
-            let result = validate_base(&config)?;
-            tracing::info!(stage, validated = result.completed_count, dataset = %config.output_root.display(),
+            for command in [
+                Command::Discover,
+                Command::PrepareLabels,
+                Command::Scan,
+                Command::Plan,
+                Command::Extract,
+                Command::ValidateBase,
+            ] {
+                execute(command, state)?;
+            }
+            tracing::info!(stage, dataset = %config.output_root.display(),
                 "dataset pipeline completed");
             Ok(())
         }

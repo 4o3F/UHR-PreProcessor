@@ -68,6 +68,7 @@ pub fn validate_base(config: &LoadedConfig) -> Result<ValidationSummary, String>
 }
 
 fn validate_base_inner(config: &LoadedConfig) -> Result<ValidationSummary, String> {
+    let _cache_guard = crate::budget::GdalCacheGuard::set(config.gdal_cache_bytes)?;
     let root = &config.output_root;
     let dataset: serde_json::Value = read_json(&root.join("metadata/dataset.json"))?;
     let stats: serde_json::Value = read_json(&root.join("metadata/stats.json"))?;

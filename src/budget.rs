@@ -176,7 +176,7 @@ impl ExtractionBudget {
 }
 
 /// GDAL's block cache is process-global and may already have been initialized.
-/// Serialize our extraction guards and restore the previous cap on every exit.
+/// Serialize our raster-stage guards and restore the previous cap on every exit.
 pub(crate) struct GdalCacheGuard {
     previous: i64,
     _lock: MutexGuard<'static, ()>,

@@ -133,6 +133,11 @@ fn extract_inner(config: &LoadedConfig) -> Result<ExtractionSummary, String> {
         queue_capacity = config.queue_capacity,
         "extraction budget admitted"
     );
+    crate::logging::pipeline_budget(
+        budget.capacity,
+        config.memory_budget_bytes,
+        budget.manifest_rows,
+    );
     let _cache_guard = GdalCacheGuard::set(config.gdal_cache_bytes)?;
     let parent = config
         .output_root
@@ -531,7 +536,9 @@ fn image_nodata_ratio(source: &Dataset, task: &ExtractionTask) -> Result<f64, St
             .map_err(|e| format!("image band {index}: {e}"))?;
         let nodata = band.no_data_value();
         let flags = band.mask_flags().map_err(|e| format!("mask flags: {e}"))?;
-        if !flags.is_all_valid() {
+        // A generated nodata mask repeats the exact checks below and can cause
+        // another native-block read. Explicit masks and alpha still contribute.
+        if !flags.is_all_valid() && !(flags.is_nodata() && nodata.is_some()) {
             let mask = band
                 .open_mask_band()
                 .map_err(|e| format!("open mask: {e}"))?
@@ -1012,4 +1019,51 @@ fn file_sha256(path: &Path) -> Result<String, String> {
         digest.update(&chunk[..count]);
     }
     Ok(format!("{:x}", digest.finalize()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gdal::Metadata;
+
+    #[test]
+    fn nodata_optimization_keeps_any_band_and_dataset_tuple_mask_semantics() {
+        let task: ExtractionTask = serde_json::from_value(serde_json::json!({
+            "patch_id":"patch","scene_id":"scene","scene_group_id":"group",
+            "spatial_unit_id":"unit","split":"train","pixel_x":0,"pixel_y":0,
+            "width":2,"height":2,"world_bbox":{"min_x":0.,"min_y":0.,"max_x":2.,"max_y":2.},
+            "class_histogram":[4],"valid_pixel_count":4,"valid_ratio":1.,
+            "output_image_path":"image.tif","output_label_path":"label.tif"
+        }))
+        .unwrap();
+        let driver = DriverManager::get_driver_by_name("MEM").unwrap();
+        for tuple_mask in [false, true] {
+            let mut source = driver.create_with_band_type::<u16, _>("", 2, 2, 2).unwrap();
+            for (index, values) in [(1, vec![0, 7, 9, 11]), (2, vec![7, 0, 9, 11])] {
+                let mut band = source.rasterband(index).unwrap();
+                band.write((0, 0), (2, 2), &mut Buffer::new((2, 2), values))
+                    .unwrap();
+                if !tuple_mask {
+                    band.set_no_data_value(Some(0.)).unwrap();
+                }
+            }
+            if tuple_mask {
+                source
+                    .set_metadata_item("NODATA_VALUES", "9 9", "")
+                    .unwrap();
+                assert!(
+                    source
+                        .rasterband(1)
+                        .unwrap()
+                        .mask_flags()
+                        .unwrap()
+                        .is_nodata()
+                );
+            }
+            assert_eq!(
+                image_nodata_ratio(&source, &task).unwrap(),
+                if tuple_mask { 0.25 } else { 0.5 }
+            );
+        }
+    }
 }

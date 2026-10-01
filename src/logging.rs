@@ -149,6 +149,13 @@ pub(crate) fn pipeline_sample(inflight_bytes: usize, outstanding_chunks: usize) 
     tracing::debug!(inflight_bytes, outstanding_chunks, "pipeline admission");
 }
 
+pub(crate) fn pipeline_budget(capacity: usize, budget: usize, row_limit: usize) {
+    tracing::event!(target: METRICS_TARGET, tracing::Level::INFO, {
+        "gauge.uhr.pipeline.capacity_bytes" = capacity as u64,
+        "gauge.uhr.pipeline.memory_budget_bytes" = budget as u64,
+        "gauge.uhr.manifest.row_limit" = row_limit as u64 });
+}
+
 pub(crate) fn pipeline_wait(queue: &'static str, seconds: f64) {
     tracing::event!(target: METRICS_TARGET, tracing::Level::INFO, {
         "histogram.uhr.pipeline.wait_seconds" = seconds, queue });

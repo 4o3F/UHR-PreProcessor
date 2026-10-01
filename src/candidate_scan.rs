@@ -88,6 +88,7 @@ pub fn scan(config: &LoadedConfig) -> Result<ScanSummary, String> {
 
 fn scan_inner(config: &LoadedConfig) -> Result<ScanSummary, String> {
     prepare_labels(config)?;
+    let _cache_guard = crate::budget::GdalCacheGuard::set(config.gdal_cache_bytes)?;
     let catalogue = discover(config)?;
     let work = &config.work_root;
     fs::create_dir_all(work)

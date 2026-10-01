@@ -1,0 +1,13 @@
+{
+  "status": "deferred_by_user",
+  "copy_failed": true,
+  "error": "G: source read OSError ENOMEM before pressure execution",
+  "copy_resource": "Command exited with non-zero status 1\n{\"wall_seconds\":258.61,\"peak_rss_kib\":43796,\"input_blocks\":464824,\"output_blocks\":8,\"exit_code\":1}\n",
+  "background_state": {
+    "stage": "failed",
+    "updated_at": "2026-10-01T07:39:40.327626+00:00",
+    "error": "single TIFF copy failed; inspect copy-one.log"
+  },
+  "copy_log": "Traceback (most recent call last):\n  File \"/home/f4o3/ResearchProjects/UHR-PreProcessor/.work/pressure/real/copy_one.py\", line 19, in <module>\n    block = incoming.read(count)\n            ^^^^^^^^^^^^^^^^^^^^\nOSError: [Errno 12] Cannot allocate memory\n",
+  "cleanup_scope": "/home/f4o3/ResearchProjects/UHR-PreProcessor/.work/pressure"
+}

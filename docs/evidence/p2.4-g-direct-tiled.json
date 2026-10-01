@@ -1,0 +1,6297 @@
+{
+  "acceptance": "passed",
+  "cli_sha256": "75e7742acc622ffea2cb246f44a80cec611cc1bb7def1640cb94c1adca68badd",
+  "config_hash": "cbb9e75f556569ead5151279d88e496cdbe0aeecf16080a5b5f2a843fccbf6fc",
+  "configuration": "/home/f4o3/ResearchProjects/UHR-PreProcessor/.work/pressure/g-direct-tiled-20261001-d8b5c737/config.toml",
+  "cpu": "processor\t: 0\nvendor_id\t: GenuineIntel\ncpu family\t: 6\nmodel\t\t: 183\nmodel name\t: Intel(R) Core(TM) i7-14700HX\nstepping\t: 1\nmicrocode\t: 0xffffffff\ncpu MHz\t\t: 2303.999\ncache size\t: 33792 KB\nphysical id\t: 0\nsiblings\t: 4\ncore id\t\t: 0\ncpu cores\t: 2\napicid\t\t: 0\ninitial apicid\t: 0\nfpu\t\t: yes\nfpu_exception\t: yes\ncpuid level\t: 28\nwp\t\t: yes\nflags\t\t: fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ss ht syscall nx pdpe1gb rdtscp lm constant_tsc rep_good nopl xtopology tsc_reliable nonstop_tsc cpuid tsc_known_freq pni pclmulqdq vmx ssse3 fma cx16 pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand hypervisor lahf_lm abm 3dnowprefetch ssbd ibrs ibpb stibp ibrs_enhanced tpr_shadow ept vpid ept_ad fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid rdseed adx smap clflushopt clwb sha_ni xsaveopt xsavec xgetbv1 xsaves avx_vnni vnmi umip waitpkg gfni vaes vpclmulqdq rdpid movdiri movdir64b fsrm md_clear serialize ibt flush_l1d arch_capabilities\nvmx flags\t: vnmi invvpid ept_x_only ept_ad ept_1gb tsc_offset vtpr ept vpid unrestricted_guest ept_mode_based_exec tsc_scaling usr_wait_pause\nbugs\t\t: spectre_v1 spectre_v2 spec_store_bypass swapgs retbleed eibrs_pbrsb rfds bhi spectre_v2_user\nbogomips\t: 4607.99\nclflush size\t: 64\ncache_alignment\t: 64\naddress sizes\t: 39 bits physical, 48 bits virtual\npower management:\n\nprocessor\t: 1\nvendor_id\t: GenuineIntel\ncpu family\t: 6\nmodel\t\t: 183\nmodel name\t: Intel(R) Core(TM) i7-14700HX\nstepping\t: 1\nmicrocode\t: 0xffffffff\ncpu MHz\t\t: 2303.999\ncache size\t: 33792 KB\nphysical id\t: 0\nsiblings\t: 4\ncore id\t\t: 0\ncpu cores\t: 2\napicid\t\t: 1\ninitial apicid\t: 1\nfpu\t\t: yes\nfpu_exception\t: yes\ncpuid level\t: 28\nwp\t\t: yes\nflags\t\t: fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ss ht syscall nx pdpe1gb rdtscp lm constant_tsc rep_good nopl xtopology tsc_reliable nonstop_tsc cpuid tsc_known_freq pni pclmulqdq vmx ssse3 fma cx16 pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand hypervisor lahf_lm abm 3dnowprefetch ssbd ibrs ibpb stibp ibrs_enhanced tpr_shadow ept vpid ept_ad fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid rdseed adx smap clflushopt clwb sha_ni xsaveopt xsavec xgetbv1 xsaves avx_vnni vnmi umip waitpkg gfni vaes vpclmulqdq rdpid movdiri movdir64b fsrm md_clear serialize ibt flush_l1d arch_capabilities\nvmx flags\t: vnmi invvpid ept_x_only ept_ad ept_1gb tsc_offset vtpr ept vpid unrestricted_guest ept_mode_based_exec tsc_scaling usr_wait_pause\nbugs\t\t: spectre_v1 spectre_v2 spec_store_bypass swapgs retbleed eibrs_pbrsb rfds bhi spectre_v2_user\nbogomips\t: 4607.99\nclflush size\t: 64\ncache_alignment\t: 64\naddress sizes\t: 39 bits physical, 48 bits virtual\npower management:\n\nprocessor\t: 2\nvendor_id\t: GenuineIntel\ncpu family\t: 6\nmodel\t\t: 183\nmodel name\t: Intel(R) Core(TM) i7-14700HX\nstepping\t: 1\nmicrocode\t: 0xffffffff\ncpu MHz\t\t: 2303.999\ncache size\t: 33792 KB\nphysical id\t: 0\nsiblings\t: 4\ncore id\t\t: 1\ncpu cores\t: 2\napicid\t\t: 2\ninitial apicid\t: 2\nfpu\t\t: yes\nfpu_exception\t: yes\ncpuid level\t: 28\nwp\t\t: yes\nflags\t\t: fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ss ht syscall nx pdpe1gb rdtscp lm constant_tsc rep_good nopl xtopology tsc_reliable nonstop_tsc cpuid tsc_known_freq pni pclmulqdq vmx ssse3 fma cx16 pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand hypervisor lahf_lm abm 3dnowprefetch ssbd ibrs ibpb stibp ibrs_enhanced tpr_shadow ept vpid ept_ad fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid rdseed adx smap clflushopt clwb sha_ni xsaveopt xsavec xgetbv1 xsaves avx_vnni vnmi umip waitpkg gfni vaes vpclmulqdq rdpid movdiri movdir64b fsrm md_clear serialize ibt flush_l1d arch_capabilities\nvmx flags\t: vnmi invvpid ept_x_only ept_ad ept_1gb tsc_offset vtpr ept vpid unrestricted_guest ept_mode_based_exec tsc_scaling usr_wait_pause\nbugs\t\t: spectre_v1 spectre_v2 spec_store_bypass swapgs retbleed eibrs_pbrsb rfds bhi spectre_v2_user\nbogomips\t: 4607.99\nclflush size\t: 64\ncache_alignment\t: 64\naddress sizes\t: 39 bits physical, 48 bits virtual\npower management:\n\nprocessor\t: 3\nvendor_id\t: GenuineIntel\ncpu family\t: 6\nmodel\t\t: 183\nmodel name\t: Intel(R) Core(TM) i7-14700HX\nstepping\t: 1\nmicrocode\t: 0xffffffff\ncpu MHz\t\t: 2303.999\ncache size\t: 33792 KB\nphysical id\t: 0\nsiblings\t: 4\ncore id\t\t: 1\ncpu cores\t: 2\napicid\t\t: 3\ninitial apicid\t: 3\nfpu\t\t: yes\nfpu_exception\t: yes\ncpuid level\t: 28\nwp\t\t: yes\nflags\t\t: fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ss ht syscall nx pdpe1gb rdtscp lm constant_tsc rep_good nopl xtopology tsc_reliable nonstop_tsc cpuid tsc_known_freq pni pclmulqdq vmx ssse3 fma cx16 pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand hypervisor lahf_lm abm 3dnowprefetch ssbd ibrs ibpb stibp ibrs_enhanced tpr_shadow ept vpid ept_ad fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid rdseed adx smap clflushopt clwb sha_ni xsaveopt xsavec xgetbv1 xsaves avx_vnni vnmi umip waitpkg gfni vaes vpclmulqdq rdpid movdiri movdir64b fsrm md_clear serialize ibt flush_l1d arch_capabilities\nvmx flags\t: vnmi invvpid ept_x_only ept_ad ept_1gb tsc_offset vtpr ept vpid unrestricted_guest ept_mode_based_exec tsc_scaling usr_wait_pause\nbugs\t\t: spectre_v1 spectre_v2 spec_store_bypass swapgs retbleed eibrs_pbrsb rfds bhi spectre_v2_user\nbogomips\t: 4607.99\nclflush size\t: 64\ncache_alignment\t: 64\naddress sizes\t: 39 bits physical, 48 bits virtual\npower management:\n\n",
+  "gdal_version": "3.8.4",
+  "kernel": "Linux 6.18.33.2-microsoft-standard-WSL2\n",
+  "measurements": [
+    {
+      "base_plan_sha256": "98b449d8ceacb2c7dde15a501c75113573c09ebf247ca346bc526c2f2e16e08f",
+      "base_tasks": 4130,
+      "controlled_buffers_bounded": true,
+      "dataset_digest_excluding_run_json": "507ad4406a4364ded8bd9ae38476c32cca0a610bf08388792b558ce2982d6d8a",
+      "exit_gauges_zero": true,
+      "extract": {
+        "resource": {
+          "cpu_percent": "28%",
+          "exit_code": 0,
+          "input_blocks": 265101,
+          "output_blocks": 161928,
+          "peak_rss_kib": 106888,
+          "system_seconds": 0.16,
+          "user_seconds": 1.63,
+          "wall_seconds": 6.35
+        },
+        "sdk_metrics": {
+          "uhr.command.duration_seconds": [
+            {
+              "attributes": {
+                "command": "extract",
+                "outcome": "success"
+              },
+              "count": 1,
+              "max": 6.331756829,
+              "min": 6.331756829,
+              "sum": 6.331756829
+            }
+          ],
+          "uhr.commands": [
+            {
+              "attributes": {
+                "command": "extract",
+                "outcome": "success"
+              },
+              "value": 1
+            }
+          ],
+          "uhr.manifest.buffered_bytes": [
+            {
+              "attributes": {},
+              "value": 0
+            }
+          ],
+          "uhr.manifest.buffered_rows": [
+            {
+              "attributes": {},
+              "value": 0
+            }
+          ],
+          "uhr.manifest.row_limit": [
+            {
+              "attributes": {},
+              "value": 180
+            }
+          ],
+          "uhr.manifest.sampled_bytes": [
+            {
+              "attributes": {},
+              "count": 67,
+              "max": 286743.0,
+              "min": 0.0,
+              "sum": 3799728.0
+            }
+          ],
+          "uhr.manifest.sampled_rows": [
+            {
+              "attributes": {},
+              "count": 67,
+              "max": 64.0,
+              "min": 0.0,
+              "sum": 2144.0
+            }
+          ],
+          "uhr.pipeline.admitted_bytes": [
+            {
+              "attributes": {},
+              "count": 129,
+              "max": 47238120.0,
+              "min": 0.0,
+              "sum": 4944256560.0
+            }
+          ],
+          "uhr.pipeline.admitted_chunks": [
+            {
+              "attributes": {},
+              "count": 129,
+              "max": 3.0,
+              "min": 0.0,
+              "sum": 314.0
+            }
+          ],
+          "uhr.pipeline.capacity_bytes": [
+            {
+              "attributes": {},
+              "value": 189823604
+            }
+          ],
+          "uhr.pipeline.inflight_bytes": [
+            {
+              "attributes": {},
+              "value": 0
+            }
+          ],
+          "uhr.pipeline.memory_budget_bytes": [
+            {
+              "attributes": {},
+              "value": 268435456
+            }
+          ],
+          "uhr.pipeline.outstanding_chunks": [
+            {
+              "attributes": {},
+              "value": 0
+            }
+          ],
+          "uhr.pipeline.wait_seconds": [
+            {
+              "attributes": {
+                "queue": "write"
+              },
+              "count": 64,
+              "max": 7.0574e-05,
+              "min": 1.4938e-05,
+              "sum": 0.001588832
+            },
+            {
+              "attributes": {
+                "queue": "collect"
+              },
+              "count": 64,
+              "max": 0.237974348,
+              "min": 0.051297876,
+              "sum": 6.086799857000001
+            },
+            {
+              "attributes": {
+                "queue": "task"
+              },
+              "count": 64,
+              "max": 3.6642e-05,
+              "min": 8.5e-08,
+              "sum": 6.3846e-05
+            }
+          ],
+          "uhr.stage.duration_seconds": [
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "extract"
+              },
+              "count": 1,
+              "max": 6.14891032,
+              "min": 6.14891032,
+              "sum": 6.14891032
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "discover"
+              },
+              "count": 2,
+              "max": 0.154279903,
+              "min": 0.02135418,
+              "sum": 0.175634083
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-open"
+              },
+              "count": 1,
+              "max": 0.00696867,
+              "min": 0.00696867,
+              "sum": 0.00696867
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "config"
+              },
+              "count": 1,
+              "max": 0.000157275,
+              "min": 0.000157275,
+              "sum": 0.000157275
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "extraction-budget"
+              },
+              "count": 1,
+              "max": 2.1688e-05,
+              "min": 2.1688e-05,
+              "sum": 2.1688e-05
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-snapshot"
+              },
+              "count": 1,
+              "max": 0.01445811,
+              "min": 0.01445811,
+              "sum": 0.01445811
+            }
+          ],
+          "uhr.stages": [
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "discover"
+              },
+              "value": 2
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "extraction-budget"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-snapshot"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "extract"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "config"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-open"
+              },
+              "value": 1
+            }
+          ]
+        }
+      },
+      "extraction_patches_per_second": 10.408348255110022,
+      "identical_across_workers": true,
+      "output_bytes": 82324660,
+      "output_mb_per_second": 12.768264580719556,
+      "passed": true,
+      "plan_sha256": "227d08a0092c4d3042ecf15e027800e7364d954f929150b825fa6732e4f7ff70",
+      "planned_tasks": 64,
+      "rss_bound_kib": 327680,
+      "stats": {
+        "accepted_count": 64,
+        "candidate_count": 4720,
+        "class_histogram": [
+          14907773,
+          641061,
+          7747,
+          162447,
+          1058188,
+          0,
+          0
+        ],
+        "completed_count": 64,
+        "per_split": {
+          "test": {
+            "augmentation_expansion_ratio": 0.0,
+            "augmented_patch_count": 0,
+            "base_patch_count": 4,
+            "class_histogram": [
+              1048576,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "class_ratio": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "nodata_ratio_distribution": [
+              1,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              3
+            ],
+            "patch_count": 4,
+            "pixel_count": 1048576,
+            "valid_ratio_distribution": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              4
+            ]
+          },
+          "train": {
+            "augmentation_expansion_ratio": 0.0,
+            "augmented_patch_count": 0,
+            "base_patch_count": 57,
+            "class_histogram": [
+              13072765,
+              641061,
+              7747,
+              162447,
+              1058188,
+              0,
+              0
+            ],
+            "class_ratio": [
+              0.8748884368361088,
+              0.042902695505242595,
+              0.0005184642055578399,
+              0.010871686433490952,
+              0.07081871701959978,
+              0.0,
+              0.0
+            ],
+            "nodata_ratio_distribution": [
+              42,
+              0,
+              1,
+              0,
+              0,
+              0,
+              1,
+              1,
+              0,
+              12
+            ],
+            "patch_count": 57,
+            "pixel_count": 14942208,
+            "valid_ratio_distribution": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              57
+            ]
+          },
+          "val": {
+            "augmentation_expansion_ratio": 0.0,
+            "augmented_patch_count": 0,
+            "base_patch_count": 3,
+            "class_histogram": [
+              786432,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "class_ratio": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "nodata_ratio_distribution": [
+              2,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              1
+            ],
+            "patch_count": 3,
+            "pixel_count": 786432,
+            "valid_ratio_distribution": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              3
+            ]
+          }
+        },
+        "planned_count": 64,
+        "ratio_distribution_bins": "[0.0,0.1),...,[0.8,0.9),[0.9,1.0]",
+        "rejected_count": 4656,
+        "rejected_nodata_count": 0,
+        "rejection_reasons": {
+          "BENCHMARK_NOT_SELECTED": 4066,
+          "REJECTED_CROSS_SPLIT_BOUNDARY": 299,
+          "REJECTED_GUARD_BAND": 291,
+          "REJECTED_IMAGE_NODATA": 0
+        },
+        "scene_count": 1,
+        "schema_version": 1,
+        "split_counts": [
+          57,
+          3,
+          4
+        ]
+      },
+      "validate_base": {
+        "resource": {
+          "cpu_percent": "46%",
+          "exit_code": 0,
+          "input_blocks": 264598,
+          "output_blocks": 192,
+          "peak_rss_kib": 104160,
+          "system_seconds": 0.11,
+          "user_seconds": 0.89,
+          "wall_seconds": 2.16
+        },
+        "sdk_metrics": {
+          "uhr.command.duration_seconds": [
+            {
+              "attributes": {
+                "command": "validate-base",
+                "outcome": "success"
+              },
+              "count": 1,
+              "max": 2.139057576,
+              "min": 2.139057576,
+              "sum": 2.139057576
+            }
+          ],
+          "uhr.commands": [
+            {
+              "attributes": {
+                "command": "validate-base",
+                "outcome": "success"
+              },
+              "value": 1
+            }
+          ],
+          "uhr.stage.duration_seconds": [
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "discover"
+              },
+              "count": 2,
+              "max": 0.166186879,
+              "min": 0.092265687,
+              "sum": 0.258452566
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "validate-base"
+              },
+              "count": 1,
+              "max": 1.948175024,
+              "min": 1.948175024,
+              "sum": 1.948175024
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-open"
+              },
+              "count": 1,
+              "max": 0.000337448,
+              "min": 0.000337448,
+              "sum": 0.000337448
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "config"
+              },
+              "count": 1,
+              "max": 0.000140307,
+              "min": 0.000140307,
+              "sum": 0.000140307
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-snapshot"
+              },
+              "count": 1,
+              "max": 0.017244433,
+              "min": 0.017244433,
+              "sum": 0.017244433
+            }
+          ],
+          "uhr.stages": [
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "config"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "discover"
+              },
+              "value": 2
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-open"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "validate-base"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-snapshot"
+              },
+              "value": 1
+            }
+          ]
+        }
+      },
+      "workers": 1
+    },
+    {
+      "base_plan_sha256": "98b449d8ceacb2c7dde15a501c75113573c09ebf247ca346bc526c2f2e16e08f",
+      "base_tasks": 4130,
+      "controlled_buffers_bounded": true,
+      "dataset_digest_excluding_run_json": "507ad4406a4364ded8bd9ae38476c32cca0a610bf08388792b558ce2982d6d8a",
+      "exit_gauges_zero": true,
+      "extract": {
+        "resource": {
+          "cpu_percent": "86%",
+          "exit_code": 0,
+          "input_blocks": 265451,
+          "output_blocks": 161616,
+          "peak_rss_kib": 116012,
+          "system_seconds": 0.1,
+          "user_seconds": 1.63,
+          "wall_seconds": 2.0
+        },
+        "sdk_metrics": {
+          "uhr.command.duration_seconds": [
+            {
+              "attributes": {
+                "command": "extract",
+                "outcome": "success"
+              },
+              "count": 1,
+              "max": 1.977491253,
+              "min": 1.977491253,
+              "sum": 1.977491253
+            }
+          ],
+          "uhr.commands": [
+            {
+              "attributes": {
+                "command": "extract",
+                "outcome": "success"
+              },
+              "value": 1
+            }
+          ],
+          "uhr.manifest.buffered_bytes": [
+            {
+              "attributes": {},
+              "value": 0
+            }
+          ],
+          "uhr.manifest.buffered_rows": [
+            {
+              "attributes": {},
+              "value": 0
+            }
+          ],
+          "uhr.manifest.row_limit": [
+            {
+              "attributes": {},
+              "value": 180
+            }
+          ],
+          "uhr.manifest.sampled_bytes": [
+            {
+              "attributes": {},
+              "count": 67,
+              "max": 286743.0,
+              "min": 0.0,
+              "sum": 3799728.0
+            }
+          ],
+          "uhr.manifest.sampled_rows": [
+            {
+              "attributes": {},
+              "count": 67,
+              "max": 64.0,
+              "min": 0.0,
+              "sum": 2144.0
+            }
+          ],
+          "uhr.pipeline.admitted_bytes": [
+            {
+              "attributes": {},
+              "count": 129,
+              "max": 94476240.0,
+              "min": 0.0,
+              "sum": 10612830960.0
+            }
+          ],
+          "uhr.pipeline.admitted_chunks": [
+            {
+              "attributes": {},
+              "count": 129,
+              "max": 6.0,
+              "min": 0.0,
+              "sum": 674.0
+            }
+          ],
+          "uhr.pipeline.capacity_bytes": [
+            {
+              "attributes": {},
+              "value": 187726452
+            }
+          ],
+          "uhr.pipeline.inflight_bytes": [
+            {
+              "attributes": {},
+              "value": 0
+            }
+          ],
+          "uhr.pipeline.memory_budget_bytes": [
+            {
+              "attributes": {},
+              "value": 268435456
+            }
+          ],
+          "uhr.pipeline.outstanding_chunks": [
+            {
+              "attributes": {},
+              "value": 0
+            }
+          ],
+          "uhr.pipeline.wait_seconds": [
+            {
+              "attributes": {
+                "queue": "task"
+              },
+              "count": 64,
+              "max": 8.0995e-05,
+              "min": 3.1e-08,
+              "sum": 0.00010007900000000004
+            },
+            {
+              "attributes": {
+                "queue": "collect"
+              },
+              "count": 64,
+              "max": 0.095842813,
+              "min": 1.85e-07,
+              "sum": 1.5771788529999995
+            },
+            {
+              "attributes": {
+                "queue": "write"
+              },
+              "count": 64,
+              "max": 3.9993e-05,
+              "min": 4.15e-07,
+              "sum": 0.0010339869999999999
+            }
+          ],
+          "uhr.stage.duration_seconds": [
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-snapshot"
+              },
+              "count": 1,
+              "max": 0.014439115,
+              "min": 0.014439115,
+              "sum": 0.014439115
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "extract"
+              },
+              "count": 1,
+              "max": 1.724396237,
+              "min": 1.724396237,
+              "sum": 1.724396237
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "extraction-budget"
+              },
+              "count": 1,
+              "max": 2.4312e-05,
+              "min": 2.4312e-05,
+              "sum": 2.4312e-05
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-open"
+              },
+              "count": 1,
+              "max": 0.000333654,
+              "min": 0.000333654,
+              "sum": 0.000333654
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "discover"
+              },
+              "count": 2,
+              "max": 0.229337824,
+              "min": 0.126334615,
+              "sum": 0.355672439
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "config"
+              },
+              "count": 1,
+              "max": 0.00030569,
+              "min": 0.00030569,
+              "sum": 0.00030569
+            }
+          ],
+          "uhr.stages": [
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-open"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "extract"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "discover"
+              },
+              "value": 2
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-snapshot"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "config"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "extraction-budget"
+              },
+              "value": 1
+            }
+          ]
+        }
+      },
+      "extraction_patches_per_second": 37.114439608928464,
+      "identical_across_workers": true,
+      "output_bytes": 82324660,
+      "output_mb_per_second": 45.52950891696764,
+      "passed": true,
+      "plan_sha256": "227d08a0092c4d3042ecf15e027800e7364d954f929150b825fa6732e4f7ff70",
+      "planned_tasks": 64,
+      "rss_bound_kib": 327680,
+      "stats": {
+        "accepted_count": 64,
+        "candidate_count": 4720,
+        "class_histogram": [
+          14907773,
+          641061,
+          7747,
+          162447,
+          1058188,
+          0,
+          0
+        ],
+        "completed_count": 64,
+        "per_split": {
+          "test": {
+            "augmentation_expansion_ratio": 0.0,
+            "augmented_patch_count": 0,
+            "base_patch_count": 4,
+            "class_histogram": [
+              1048576,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "class_ratio": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "nodata_ratio_distribution": [
+              1,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              3
+            ],
+            "patch_count": 4,
+            "pixel_count": 1048576,
+            "valid_ratio_distribution": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              4
+            ]
+          },
+          "train": {
+            "augmentation_expansion_ratio": 0.0,
+            "augmented_patch_count": 0,
+            "base_patch_count": 57,
+            "class_histogram": [
+              13072765,
+              641061,
+              7747,
+              162447,
+              1058188,
+              0,
+              0
+            ],
+            "class_ratio": [
+              0.8748884368361088,
+              0.042902695505242595,
+              0.0005184642055578399,
+              0.010871686433490952,
+              0.07081871701959978,
+              0.0,
+              0.0
+            ],
+            "nodata_ratio_distribution": [
+              42,
+              0,
+              1,
+              0,
+              0,
+              0,
+              1,
+              1,
+              0,
+              12
+            ],
+            "patch_count": 57,
+            "pixel_count": 14942208,
+            "valid_ratio_distribution": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              57
+            ]
+          },
+          "val": {
+            "augmentation_expansion_ratio": 0.0,
+            "augmented_patch_count": 0,
+            "base_patch_count": 3,
+            "class_histogram": [
+              786432,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "class_ratio": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "nodata_ratio_distribution": [
+              2,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              1
+            ],
+            "patch_count": 3,
+            "pixel_count": 786432,
+            "valid_ratio_distribution": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              3
+            ]
+          }
+        },
+        "planned_count": 64,
+        "ratio_distribution_bins": "[0.0,0.1),...,[0.8,0.9),[0.9,1.0]",
+        "rejected_count": 4656,
+        "rejected_nodata_count": 0,
+        "rejection_reasons": {
+          "BENCHMARK_NOT_SELECTED": 4066,
+          "REJECTED_CROSS_SPLIT_BOUNDARY": 299,
+          "REJECTED_GUARD_BAND": 291,
+          "REJECTED_IMAGE_NODATA": 0
+        },
+        "scene_count": 1,
+        "schema_version": 1,
+        "split_counts": [
+          57,
+          3,
+          4
+        ]
+      },
+      "validate_base": {
+        "resource": {
+          "cpu_percent": "35%",
+          "exit_code": 0,
+          "input_blocks": 264598,
+          "output_blocks": 192,
+          "peak_rss_kib": 104096,
+          "system_seconds": 0.11,
+          "user_seconds": 0.9,
+          "wall_seconds": 2.83
+        },
+        "sdk_metrics": {
+          "uhr.command.duration_seconds": [
+            {
+              "attributes": {
+                "command": "validate-base",
+                "outcome": "success"
+              },
+              "count": 1,
+              "max": 2.807772561,
+              "min": 2.807772561,
+              "sum": 2.807772561
+            }
+          ],
+          "uhr.commands": [
+            {
+              "attributes": {
+                "command": "validate-base",
+                "outcome": "success"
+              },
+              "value": 1
+            }
+          ],
+          "uhr.stage.duration_seconds": [
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "validate-base"
+              },
+              "count": 1,
+              "max": 2.533751887,
+              "min": 2.533751887,
+              "sum": 2.533751887
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-snapshot"
+              },
+              "count": 1,
+              "max": 0.039191805,
+              "min": 0.039191805,
+              "sum": 0.039191805
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-open"
+              },
+              "count": 1,
+              "max": 0.000329569,
+              "min": 0.000329569,
+              "sum": 0.000329569
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "discover"
+              },
+              "count": 2,
+              "max": 0.227514608,
+              "min": 0.068319641,
+              "sum": 0.295834249
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "config"
+              },
+              "count": 1,
+              "max": 0.000140055,
+              "min": 0.000140055,
+              "sum": 0.000140055
+            }
+          ],
+          "uhr.stages": [
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-open"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "config"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-snapshot"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "validate-base"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "discover"
+              },
+              "value": 2
+            }
+          ]
+        }
+      },
+      "workers": 2
+    },
+    {
+      "base_plan_sha256": "98b449d8ceacb2c7dde15a501c75113573c09ebf247ca346bc526c2f2e16e08f",
+      "base_tasks": 4130,
+      "controlled_buffers_bounded": true,
+      "dataset_digest_excluding_run_json": "507ad4406a4364ded8bd9ae38476c32cca0a610bf08388792b558ce2982d6d8a",
+      "exit_gauges_zero": true,
+      "extract": {
+        "resource": {
+          "cpu_percent": "142%",
+          "exit_code": 0,
+          "input_blocks": 266517,
+          "output_blocks": 161616,
+          "peak_rss_kib": 131076,
+          "system_seconds": 0.14,
+          "user_seconds": 1.64,
+          "wall_seconds": 1.25
+        },
+        "sdk_metrics": {
+          "uhr.command.duration_seconds": [
+            {
+              "attributes": {
+                "command": "extract",
+                "outcome": "success"
+              },
+              "count": 1,
+              "max": 1.227292338,
+              "min": 1.227292338,
+              "sum": 1.227292338
+            }
+          ],
+          "uhr.commands": [
+            {
+              "attributes": {
+                "command": "extract",
+                "outcome": "success"
+              },
+              "value": 1
+            }
+          ],
+          "uhr.manifest.buffered_bytes": [
+            {
+              "attributes": {},
+              "value": 0
+            }
+          ],
+          "uhr.manifest.buffered_rows": [
+            {
+              "attributes": {},
+              "value": 0
+            }
+          ],
+          "uhr.manifest.row_limit": [
+            {
+              "attributes": {},
+              "value": 180
+            }
+          ],
+          "uhr.manifest.sampled_bytes": [
+            {
+              "attributes": {},
+              "count": 67,
+              "max": 286743.0,
+              "min": 0.0,
+              "sum": 3799728.0
+            }
+          ],
+          "uhr.manifest.sampled_rows": [
+            {
+              "attributes": {},
+              "count": 67,
+              "max": 64.0,
+              "min": 0.0,
+              "sum": 2144.0
+            }
+          ],
+          "uhr.pipeline.admitted_bytes": [
+            {
+              "attributes": {},
+              "count": 129,
+              "max": 173206440.0,
+              "min": 0.0,
+              "sum": 19430613360.0
+            }
+          ],
+          "uhr.pipeline.admitted_chunks": [
+            {
+              "attributes": {},
+              "count": 129,
+              "max": 11.0,
+              "min": 0.0,
+              "sum": 1234.0
+            }
+          ],
+          "uhr.pipeline.capacity_bytes": [
+            {
+              "attributes": {},
+              "value": 183532148
+            }
+          ],
+          "uhr.pipeline.inflight_bytes": [
+            {
+              "attributes": {},
+              "value": 0
+            }
+          ],
+          "uhr.pipeline.memory_budget_bytes": [
+            {
+              "attributes": {},
+              "value": 268435456
+            }
+          ],
+          "uhr.pipeline.outstanding_chunks": [
+            {
+              "attributes": {},
+              "value": 0
+            }
+          ],
+          "uhr.pipeline.wait_seconds": [
+            {
+              "attributes": {
+                "queue": "task"
+              },
+              "count": 64,
+              "max": 0.000268736,
+              "min": 2.9e-08,
+              "sum": 0.00031028900000000005
+            },
+            {
+              "attributes": {
+                "queue": "write"
+              },
+              "count": 64,
+              "max": 4.8786e-05,
+              "min": 2.37e-07,
+              "sum": 0.0006312239999999999
+            },
+            {
+              "attributes": {
+                "queue": "collect"
+              },
+              "count": 64,
+              "max": 0.135237033,
+              "min": 1.43e-07,
+              "sum": 0.8743128149999999
+            }
+          ],
+          "uhr.stage.duration_seconds": [
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "discover"
+              },
+              "count": 2,
+              "max": 0.183284892,
+              "min": 0.083313627,
+              "sum": 0.266598519
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "extract"
+              },
+              "count": 1,
+              "max": 1.000746669,
+              "min": 1.000746669,
+              "sum": 1.000746669
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "extraction-budget"
+              },
+              "count": 1,
+              "max": 2.2818e-05,
+              "min": 2.2818e-05,
+              "sum": 2.2818e-05
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-open"
+              },
+              "count": 1,
+              "max": 0.000337419,
+              "min": 0.000337419,
+              "sum": 0.000337419
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-snapshot"
+              },
+              "count": 1,
+              "max": 0.032600115,
+              "min": 0.032600115,
+              "sum": 0.032600115
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "config"
+              },
+              "count": 1,
+              "max": 0.000143932,
+              "min": 0.000143932,
+              "sum": 0.000143932
+            }
+          ],
+          "uhr.stages": [
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "extraction-budget"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "extract"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "config"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-open"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "discover"
+              },
+              "value": 2
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-snapshot"
+              },
+              "value": 1
+            }
+          ]
+        }
+      },
+      "extraction_patches_per_second": 63.95224883831215,
+      "identical_across_workers": true,
+      "output_bytes": 82324660,
+      "output_mb_per_second": 78.45233592166666,
+      "passed": true,
+      "plan_sha256": "227d08a0092c4d3042ecf15e027800e7364d954f929150b825fa6732e4f7ff70",
+      "planned_tasks": 64,
+      "rss_bound_kib": 327680,
+      "stats": {
+        "accepted_count": 64,
+        "candidate_count": 4720,
+        "class_histogram": [
+          14907773,
+          641061,
+          7747,
+          162447,
+          1058188,
+          0,
+          0
+        ],
+        "completed_count": 64,
+        "per_split": {
+          "test": {
+            "augmentation_expansion_ratio": 0.0,
+            "augmented_patch_count": 0,
+            "base_patch_count": 4,
+            "class_histogram": [
+              1048576,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "class_ratio": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "nodata_ratio_distribution": [
+              1,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              3
+            ],
+            "patch_count": 4,
+            "pixel_count": 1048576,
+            "valid_ratio_distribution": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              4
+            ]
+          },
+          "train": {
+            "augmentation_expansion_ratio": 0.0,
+            "augmented_patch_count": 0,
+            "base_patch_count": 57,
+            "class_histogram": [
+              13072765,
+              641061,
+              7747,
+              162447,
+              1058188,
+              0,
+              0
+            ],
+            "class_ratio": [
+              0.8748884368361088,
+              0.042902695505242595,
+              0.0005184642055578399,
+              0.010871686433490952,
+              0.07081871701959978,
+              0.0,
+              0.0
+            ],
+            "nodata_ratio_distribution": [
+              42,
+              0,
+              1,
+              0,
+              0,
+              0,
+              1,
+              1,
+              0,
+              12
+            ],
+            "patch_count": 57,
+            "pixel_count": 14942208,
+            "valid_ratio_distribution": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              57
+            ]
+          },
+          "val": {
+            "augmentation_expansion_ratio": 0.0,
+            "augmented_patch_count": 0,
+            "base_patch_count": 3,
+            "class_histogram": [
+              786432,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "class_ratio": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "nodata_ratio_distribution": [
+              2,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              1
+            ],
+            "patch_count": 3,
+            "pixel_count": 786432,
+            "valid_ratio_distribution": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              3
+            ]
+          }
+        },
+        "planned_count": 64,
+        "ratio_distribution_bins": "[0.0,0.1),...,[0.8,0.9),[0.9,1.0]",
+        "rejected_count": 4656,
+        "rejected_nodata_count": 0,
+        "rejection_reasons": {
+          "BENCHMARK_NOT_SELECTED": 4066,
+          "REJECTED_CROSS_SPLIT_BOUNDARY": 299,
+          "REJECTED_GUARD_BAND": 291,
+          "REJECTED_IMAGE_NODATA": 0
+        },
+        "scene_count": 1,
+        "schema_version": 1,
+        "split_counts": [
+          57,
+          3,
+          4
+        ]
+      },
+      "validate_base": {
+        "resource": {
+          "cpu_percent": "45%",
+          "exit_code": 0,
+          "input_blocks": 264598,
+          "output_blocks": 192,
+          "peak_rss_kib": 104476,
+          "system_seconds": 0.13,
+          "user_seconds": 0.88,
+          "wall_seconds": 2.22
+        },
+        "sdk_metrics": {
+          "uhr.command.duration_seconds": [
+            {
+              "attributes": {
+                "command": "validate-base",
+                "outcome": "success"
+              },
+              "count": 1,
+              "max": 2.196758888,
+              "min": 2.196758888,
+              "sum": 2.196758888
+            }
+          ],
+          "uhr.commands": [
+            {
+              "attributes": {
+                "command": "validate-base",
+                "outcome": "success"
+              },
+              "value": 1
+            }
+          ],
+          "uhr.stage.duration_seconds": [
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-open"
+              },
+              "count": 1,
+              "max": 0.000336752,
+              "min": 0.000336752,
+              "sum": 0.000336752
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "discover"
+              },
+              "count": 2,
+              "max": 0.173351244,
+              "min": 0.050402265,
+              "sum": 0.223753509
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "config"
+              },
+              "count": 1,
+              "max": 0.000140443,
+              "min": 0.000140443,
+              "sum": 0.000140443
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-snapshot"
+              },
+              "count": 1,
+              "max": 0.039362679,
+              "min": 0.039362679,
+              "sum": 0.039362679
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "validate-base"
+              },
+              "count": 1,
+              "max": 1.975761367,
+              "min": 1.975761367,
+              "sum": 1.975761367
+            }
+          ],
+          "uhr.stages": [
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "config"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "discover"
+              },
+              "value": 2
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-snapshot"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "validate-base"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-open"
+              },
+              "value": 1
+            }
+          ]
+        }
+      },
+      "workers": 4
+    },
+    {
+      "base_plan_sha256": "98b449d8ceacb2c7dde15a501c75113573c09ebf247ca346bc526c2f2e16e08f",
+      "base_tasks": 4130,
+      "controlled_buffers_bounded": true,
+      "dataset_digest_excluding_run_json": "c99f0ce327fd66e32f6a6695bf3c06218e02c7d9aafa8722ebc8471e4891ac7c",
+      "exit_gauges_zero": true,
+      "extract": {
+        "resource": {
+          "cpu_percent": "28%",
+          "exit_code": 0,
+          "input_blocks": 1054926,
+          "output_blocks": 631728,
+          "peak_rss_kib": 109816,
+          "system_seconds": 0.57,
+          "user_seconds": 6.02,
+          "wall_seconds": 23.43
+        },
+        "sdk_metrics": {
+          "uhr.command.duration_seconds": [
+            {
+              "attributes": {
+                "command": "extract",
+                "outcome": "success"
+              },
+              "count": 1,
+              "max": 23.399845446,
+              "min": 23.399845446,
+              "sum": 23.399845446
+            }
+          ],
+          "uhr.commands": [
+            {
+              "attributes": {
+                "command": "extract",
+                "outcome": "success"
+              },
+              "value": 1
+            }
+          ],
+          "uhr.manifest.buffered_bytes": [
+            {
+              "attributes": {},
+              "value": 0
+            }
+          ],
+          "uhr.manifest.buffered_rows": [
+            {
+              "attributes": {},
+              "value": 0
+            }
+          ],
+          "uhr.manifest.row_limit": [
+            {
+              "attributes": {},
+              "value": 180
+            }
+          ],
+          "uhr.manifest.sampled_bytes": [
+            {
+              "attributes": {},
+              "count": 261,
+              "max": 578627.0,
+              "min": 0.0,
+              "sum": 33390822.0
+            }
+          ],
+          "uhr.manifest.sampled_rows": [
+            {
+              "attributes": {},
+              "count": 261,
+              "max": 180.0,
+              "min": 0.0,
+              "sum": 19472.0
+            }
+          ],
+          "uhr.pipeline.admitted_bytes": [
+            {
+              "attributes": {},
+              "count": 513,
+              "max": 47238120.0,
+              "min": 0.0,
+              "sum": 20060454960.0
+            }
+          ],
+          "uhr.pipeline.admitted_chunks": [
+            {
+              "attributes": {},
+              "count": 513,
+              "max": 3.0,
+              "min": 0.0,
+              "sum": 1274.0
+            }
+          ],
+          "uhr.pipeline.capacity_bytes": [
+            {
+              "attributes": {},
+              "value": 189767620
+            }
+          ],
+          "uhr.pipeline.inflight_bytes": [
+            {
+              "attributes": {},
+              "value": 0
+            }
+          ],
+          "uhr.pipeline.memory_budget_bytes": [
+            {
+              "attributes": {},
+              "value": 268435456
+            }
+          ],
+          "uhr.pipeline.outstanding_chunks": [
+            {
+              "attributes": {},
+              "value": 0
+            }
+          ],
+          "uhr.pipeline.wait_seconds": [
+            {
+              "attributes": {
+                "queue": "collect"
+              },
+              "count": 256,
+              "max": 0.443144583,
+              "min": 0.021274412,
+              "sum": 23.01136005400001
+            },
+            {
+              "attributes": {
+                "queue": "write"
+              },
+              "count": 256,
+              "max": 7.5289e-05,
+              "min": 4.655e-06,
+              "sum": 0.006021163
+            },
+            {
+              "attributes": {
+                "queue": "task"
+              },
+              "count": 256,
+              "max": 5.0989e-05,
+              "min": 7.1e-08,
+              "sum": 0.00022126200000000006
+            }
+          ],
+          "uhr.stage.duration_seconds": [
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "config"
+              },
+              "count": 1,
+              "max": 0.000142666,
+              "min": 0.000142666,
+              "sum": 0.000142666
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-snapshot"
+              },
+              "count": 1,
+              "max": 0.020965574,
+              "min": 0.020965574,
+              "sum": 0.020965574
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "extract"
+              },
+              "count": 1,
+              "max": 23.124632794,
+              "min": 23.124632794,
+              "sum": 23.124632794
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "discover"
+              },
+              "count": 2,
+              "max": 0.234307226,
+              "min": 0.035172207,
+              "sum": 0.269479433
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "extraction-budget"
+              },
+              "count": 1,
+              "max": 2.2652e-05,
+              "min": 2.2652e-05,
+              "sum": 2.2652e-05
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-open"
+              },
+              "count": 1,
+              "max": 0.011171479,
+              "min": 0.011171479,
+              "sum": 0.011171479
+            }
+          ],
+          "uhr.stages": [
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "config"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "discover"
+              },
+              "value": 2
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "extraction-budget"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-open"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "extract"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-snapshot"
+              },
+              "value": 1
+            }
+          ]
+        }
+      },
+      "extraction_patches_per_second": 11.070446059857982,
+      "identical_across_workers": true,
+      "output_bytes": 322063365,
+      "output_mb_per_second": 13.282094560894569,
+      "passed": true,
+      "plan_sha256": "d2e4f555b65a601af7d23f828f31b92fcc564d0a78569a05f939794c6ea15069",
+      "planned_tasks": 256,
+      "rss_bound_kib": 327680,
+      "stats": {
+        "accepted_count": 256,
+        "candidate_count": 4720,
+        "class_histogram": [
+          58680360,
+          2821465,
+          53838,
+          600798,
+          4952403,
+          0,
+          0
+        ],
+        "completed_count": 256,
+        "per_split": {
+          "test": {
+            "augmentation_expansion_ratio": 0.0,
+            "augmented_patch_count": 0,
+            "base_patch_count": 19,
+            "class_histogram": [
+              4405377,
+              306598,
+              11322,
+              0,
+              257439,
+              0,
+              0
+            ],
+            "class_ratio": [
+              0.8844831366288034,
+              0.061556765907689145,
+              0.002273158023231908,
+              0.0,
+              0.05168693944027549,
+              0.0,
+              0.0
+            ],
+            "nodata_ratio_distribution": [
+              9,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              10
+            ],
+            "patch_count": 19,
+            "pixel_count": 4980736,
+            "valid_ratio_distribution": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              19
+            ]
+          },
+          "train": {
+            "augmentation_expansion_ratio": 0.0,
+            "augmented_patch_count": 0,
+            "base_patch_count": 225,
+            "class_histogram": [
+              51129255,
+              2514867,
+              42516,
+              600798,
+              4694964,
+              0,
+              0
+            ],
+            "class_ratio": [
+              0.8668561299641927,
+              0.04263758341471354,
+              0.0007208251953125,
+              0.010186055501302084,
+              0.07959940592447917,
+              0.0,
+              0.0
+            ],
+            "nodata_ratio_distribution": [
+              164,
+              2,
+              1,
+              1,
+              0,
+              1,
+              0,
+              1,
+              0,
+              55
+            ],
+            "patch_count": 225,
+            "pixel_count": 58982400,
+            "valid_ratio_distribution": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              225
+            ]
+          },
+          "val": {
+            "augmentation_expansion_ratio": 0.0,
+            "augmented_patch_count": 0,
+            "base_patch_count": 12,
+            "class_histogram": [
+              3145728,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "class_ratio": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "nodata_ratio_distribution": [
+              5,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              7
+            ],
+            "patch_count": 12,
+            "pixel_count": 3145728,
+            "valid_ratio_distribution": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              12
+            ]
+          }
+        },
+        "planned_count": 256,
+        "ratio_distribution_bins": "[0.0,0.1),...,[0.8,0.9),[0.9,1.0]",
+        "rejected_count": 4464,
+        "rejected_nodata_count": 0,
+        "rejection_reasons": {
+          "BENCHMARK_NOT_SELECTED": 3874,
+          "REJECTED_CROSS_SPLIT_BOUNDARY": 299,
+          "REJECTED_GUARD_BAND": 291,
+          "REJECTED_IMAGE_NODATA": 0
+        },
+        "scene_count": 1,
+        "schema_version": 1,
+        "split_counts": [
+          225,
+          12,
+          19
+        ]
+      },
+      "validate_base": {
+        "resource": {
+          "cpu_percent": "39%",
+          "exit_code": 0,
+          "input_blocks": 1054159,
+          "output_blocks": 192,
+          "peak_rss_kib": 105912,
+          "system_seconds": 0.32,
+          "user_seconds": 2.85,
+          "wall_seconds": 8.05
+        },
+        "sdk_metrics": {
+          "uhr.command.duration_seconds": [
+            {
+              "attributes": {
+                "command": "validate-base",
+                "outcome": "success"
+              },
+              "count": 1,
+              "max": 8.022689885,
+              "min": 8.022689885,
+              "sum": 8.022689885
+            }
+          ],
+          "uhr.commands": [
+            {
+              "attributes": {
+                "command": "validate-base",
+                "outcome": "success"
+              },
+              "value": 1
+            }
+          ],
+          "uhr.stage.duration_seconds": [
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "validate-base"
+              },
+              "count": 1,
+              "max": 7.807121381,
+              "min": 7.807121381,
+              "sum": 7.807121381
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "config"
+              },
+              "count": 1,
+              "max": 0.000145907,
+              "min": 0.000145907,
+              "sum": 0.000145907
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "discover"
+              },
+              "count": 2,
+              "max": 0.172388387,
+              "min": 0.044492456,
+              "sum": 0.216880843
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-open"
+              },
+              "count": 1,
+              "max": 0.000360391,
+              "min": 0.000360391,
+              "sum": 0.000360391
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-snapshot"
+              },
+              "count": 1,
+              "max": 0.033480431,
+              "min": 0.033480431,
+              "sum": 0.033480431
+            }
+          ],
+          "uhr.stages": [
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-open"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-snapshot"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "validate-base"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "config"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "discover"
+              },
+              "value": 2
+            }
+          ]
+        }
+      },
+      "workers": 1
+    },
+    {
+      "base_plan_sha256": "98b449d8ceacb2c7dde15a501c75113573c09ebf247ca346bc526c2f2e16e08f",
+      "base_tasks": 4130,
+      "controlled_buffers_bounded": true,
+      "dataset_digest_excluding_run_json": "c99f0ce327fd66e32f6a6695bf3c06218e02c7d9aafa8722ebc8471e4891ac7c",
+      "exit_gauges_zero": true,
+      "extract": {
+        "resource": {
+          "cpu_percent": "109%",
+          "exit_code": 0,
+          "input_blocks": 1055075,
+          "output_blocks": 631416,
+          "peak_rss_kib": 124572,
+          "system_seconds": 0.48,
+          "user_seconds": 5.87,
+          "wall_seconds": 5.78
+        },
+        "sdk_metrics": {
+          "uhr.command.duration_seconds": [
+            {
+              "attributes": {
+                "command": "extract",
+                "outcome": "success"
+              },
+              "count": 1,
+              "max": 5.748359282,
+              "min": 5.748359282,
+              "sum": 5.748359282
+            }
+          ],
+          "uhr.commands": [
+            {
+              "attributes": {
+                "command": "extract",
+                "outcome": "success"
+              },
+              "value": 1
+            }
+          ],
+          "uhr.manifest.buffered_bytes": [
+            {
+              "attributes": {},
+              "value": 0
+            }
+          ],
+          "uhr.manifest.buffered_rows": [
+            {
+              "attributes": {},
+              "value": 0
+            }
+          ],
+          "uhr.manifest.row_limit": [
+            {
+              "attributes": {},
+              "value": 180
+            }
+          ],
+          "uhr.manifest.sampled_bytes": [
+            {
+              "attributes": {},
+              "count": 261,
+              "max": 578627.0,
+              "min": 0.0,
+              "sum": 33390822.0
+            }
+          ],
+          "uhr.manifest.sampled_rows": [
+            {
+              "attributes": {},
+              "count": 261,
+              "max": 180.0,
+              "min": 0.0,
+              "sum": 19472.0
+            }
+          ],
+          "uhr.pipeline.admitted_bytes": [
+            {
+              "attributes": {},
+              "count": 513,
+              "max": 94476240.0,
+              "min": 0.0,
+              "sum": 43868467440.0
+            }
+          ],
+          "uhr.pipeline.admitted_chunks": [
+            {
+              "attributes": {},
+              "count": 513,
+              "max": 6.0,
+              "min": 0.0,
+              "sum": 2786.0
+            }
+          ],
+          "uhr.pipeline.capacity_bytes": [
+            {
+              "attributes": {},
+              "value": 187670468
+            }
+          ],
+          "uhr.pipeline.inflight_bytes": [
+            {
+              "attributes": {},
+              "value": 0
+            }
+          ],
+          "uhr.pipeline.memory_budget_bytes": [
+            {
+              "attributes": {},
+              "value": 268435456
+            }
+          ],
+          "uhr.pipeline.outstanding_chunks": [
+            {
+              "attributes": {},
+              "value": 0
+            }
+          ],
+          "uhr.pipeline.wait_seconds": [
+            {
+              "attributes": {
+                "queue": "task"
+              },
+              "count": 256,
+              "max": 0.000430716,
+              "min": 3.8e-08,
+              "sum": 0.0005201449999999999
+            },
+            {
+              "attributes": {
+                "queue": "write"
+              },
+              "count": 256,
+              "max": 3.6168e-05,
+              "min": 3.6e-07,
+              "sum": 0.0038114210000000015
+            },
+            {
+              "attributes": {
+                "queue": "collect"
+              },
+              "count": 256,
+              "max": 0.084181188,
+              "min": 2.06e-07,
+              "sum": 5.402375493000001
+            }
+          ],
+          "uhr.stage.duration_seconds": [
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "extraction-budget"
+              },
+              "count": 1,
+              "max": 2.3163e-05,
+              "min": 2.3163e-05,
+              "sum": 2.3163e-05
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-open"
+              },
+              "count": 1,
+              "max": 0.000393798,
+              "min": 0.000393798,
+              "sum": 0.000393798
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "config"
+              },
+              "count": 1,
+              "max": 0.000145438,
+              "min": 0.000145438,
+              "sum": 0.000145438
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "discover"
+              },
+              "count": 2,
+              "max": 0.195713955,
+              "min": 0.057916645,
+              "sum": 0.2536306
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "extract"
+              },
+              "count": 1,
+              "max": 5.50816037,
+              "min": 5.50816037,
+              "sum": 5.50816037
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-snapshot"
+              },
+              "count": 1,
+              "max": 0.035678456,
+              "min": 0.035678456,
+              "sum": 0.035678456
+            }
+          ],
+          "uhr.stages": [
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "extraction-budget"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "discover"
+              },
+              "value": 2
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "extract"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-snapshot"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-open"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "config"
+              },
+              "value": 1
+            }
+          ]
+        }
+      },
+      "extraction_patches_per_second": 46.47649719755709,
+      "identical_across_workers": true,
+      "output_bytes": 322063365,
+      "output_mb_per_second": 55.76154992304111,
+      "passed": true,
+      "plan_sha256": "d2e4f555b65a601af7d23f828f31b92fcc564d0a78569a05f939794c6ea15069",
+      "planned_tasks": 256,
+      "rss_bound_kib": 327680,
+      "stats": {
+        "accepted_count": 256,
+        "candidate_count": 4720,
+        "class_histogram": [
+          58680360,
+          2821465,
+          53838,
+          600798,
+          4952403,
+          0,
+          0
+        ],
+        "completed_count": 256,
+        "per_split": {
+          "test": {
+            "augmentation_expansion_ratio": 0.0,
+            "augmented_patch_count": 0,
+            "base_patch_count": 19,
+            "class_histogram": [
+              4405377,
+              306598,
+              11322,
+              0,
+              257439,
+              0,
+              0
+            ],
+            "class_ratio": [
+              0.8844831366288034,
+              0.061556765907689145,
+              0.002273158023231908,
+              0.0,
+              0.05168693944027549,
+              0.0,
+              0.0
+            ],
+            "nodata_ratio_distribution": [
+              9,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              10
+            ],
+            "patch_count": 19,
+            "pixel_count": 4980736,
+            "valid_ratio_distribution": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              19
+            ]
+          },
+          "train": {
+            "augmentation_expansion_ratio": 0.0,
+            "augmented_patch_count": 0,
+            "base_patch_count": 225,
+            "class_histogram": [
+              51129255,
+              2514867,
+              42516,
+              600798,
+              4694964,
+              0,
+              0
+            ],
+            "class_ratio": [
+              0.8668561299641927,
+              0.04263758341471354,
+              0.0007208251953125,
+              0.010186055501302084,
+              0.07959940592447917,
+              0.0,
+              0.0
+            ],
+            "nodata_ratio_distribution": [
+              164,
+              2,
+              1,
+              1,
+              0,
+              1,
+              0,
+              1,
+              0,
+              55
+            ],
+            "patch_count": 225,
+            "pixel_count": 58982400,
+            "valid_ratio_distribution": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              225
+            ]
+          },
+          "val": {
+            "augmentation_expansion_ratio": 0.0,
+            "augmented_patch_count": 0,
+            "base_patch_count": 12,
+            "class_histogram": [
+              3145728,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "class_ratio": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "nodata_ratio_distribution": [
+              5,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              7
+            ],
+            "patch_count": 12,
+            "pixel_count": 3145728,
+            "valid_ratio_distribution": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              12
+            ]
+          }
+        },
+        "planned_count": 256,
+        "ratio_distribution_bins": "[0.0,0.1),...,[0.8,0.9),[0.9,1.0]",
+        "rejected_count": 4464,
+        "rejected_nodata_count": 0,
+        "rejection_reasons": {
+          "BENCHMARK_NOT_SELECTED": 3874,
+          "REJECTED_CROSS_SPLIT_BOUNDARY": 299,
+          "REJECTED_GUARD_BAND": 291,
+          "REJECTED_IMAGE_NODATA": 0
+        },
+        "scene_count": 1,
+        "schema_version": 1,
+        "split_counts": [
+          225,
+          12,
+          19
+        ]
+      },
+      "validate_base": {
+        "resource": {
+          "cpu_percent": "37%",
+          "exit_code": 0,
+          "input_blocks": 1054159,
+          "output_blocks": 192,
+          "peak_rss_kib": 106148,
+          "system_seconds": 0.31,
+          "user_seconds": 2.85,
+          "wall_seconds": 8.42
+        },
+        "sdk_metrics": {
+          "uhr.command.duration_seconds": [
+            {
+              "attributes": {
+                "command": "validate-base",
+                "outcome": "success"
+              },
+              "count": 1,
+              "max": 8.392186081,
+              "min": 8.392186081,
+              "sum": 8.392186081
+            }
+          ],
+          "uhr.commands": [
+            {
+              "attributes": {
+                "command": "validate-base",
+                "outcome": "success"
+              },
+              "value": 1
+            }
+          ],
+          "uhr.stage.duration_seconds": [
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "validate-base"
+              },
+              "count": 1,
+              "max": 8.044341387,
+              "min": 8.044341387,
+              "sum": 8.044341387
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "config"
+              },
+              "count": 1,
+              "max": 0.000182017,
+              "min": 0.000182017,
+              "sum": 0.000182017
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-open"
+              },
+              "count": 1,
+              "max": 0.000385605,
+              "min": 0.000385605,
+              "sum": 0.000385605
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-snapshot"
+              },
+              "count": 1,
+              "max": 0.034607383,
+              "min": 0.034607383,
+              "sum": 0.034607383
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "discover"
+              },
+              "count": 2,
+              "max": 0.304065769,
+              "min": 0.057849415,
+              "sum": 0.361915184
+            }
+          ],
+          "uhr.stages": [
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-open"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "validate-base"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-snapshot"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "config"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "discover"
+              },
+              "value": 2
+            }
+          ]
+        }
+      },
+      "workers": 2
+    },
+    {
+      "base_plan_sha256": "98b449d8ceacb2c7dde15a501c75113573c09ebf247ca346bc526c2f2e16e08f",
+      "base_tasks": 4130,
+      "controlled_buffers_bounded": true,
+      "dataset_digest_excluding_run_json": "c99f0ce327fd66e32f6a6695bf3c06218e02c7d9aafa8722ebc8471e4891ac7c",
+      "exit_gauges_zero": true,
+      "extract": {
+        "resource": {
+          "cpu_percent": "195%",
+          "exit_code": 0,
+          "input_blocks": 1056917,
+          "output_blocks": 631416,
+          "peak_rss_kib": 137376,
+          "system_seconds": 0.44,
+          "user_seconds": 6.02,
+          "wall_seconds": 3.31
+        },
+        "sdk_metrics": {
+          "uhr.command.duration_seconds": [
+            {
+              "attributes": {
+                "command": "extract",
+                "outcome": "success"
+              },
+              "count": 1,
+              "max": 3.282558849,
+              "min": 3.282558849,
+              "sum": 3.282558849
+            }
+          ],
+          "uhr.commands": [
+            {
+              "attributes": {
+                "command": "extract",
+                "outcome": "success"
+              },
+              "value": 1
+            }
+          ],
+          "uhr.manifest.buffered_bytes": [
+            {
+              "attributes": {},
+              "value": 0
+            }
+          ],
+          "uhr.manifest.buffered_rows": [
+            {
+              "attributes": {},
+              "value": 0
+            }
+          ],
+          "uhr.manifest.row_limit": [
+            {
+              "attributes": {},
+              "value": 180
+            }
+          ],
+          "uhr.manifest.sampled_bytes": [
+            {
+              "attributes": {},
+              "count": 261,
+              "max": 578627.0,
+              "min": 0.0,
+              "sum": 33390822.0
+            }
+          ],
+          "uhr.manifest.sampled_rows": [
+            {
+              "attributes": {},
+              "count": 261,
+              "max": 180.0,
+              "min": 0.0,
+              "sum": 19472.0
+            }
+          ],
+          "uhr.pipeline.admitted_bytes": [
+            {
+              "attributes": {},
+              "count": 513,
+              "max": 173206440.0,
+              "min": 0.0,
+              "sum": 82918646640.0
+            }
+          ],
+          "uhr.pipeline.admitted_chunks": [
+            {
+              "attributes": {},
+              "count": 513,
+              "max": 11.0,
+              "min": 0.0,
+              "sum": 5266.0
+            }
+          ],
+          "uhr.pipeline.capacity_bytes": [
+            {
+              "attributes": {},
+              "value": 183476164
+            }
+          ],
+          "uhr.pipeline.inflight_bytes": [
+            {
+              "attributes": {},
+              "value": 0
+            }
+          ],
+          "uhr.pipeline.memory_budget_bytes": [
+            {
+              "attributes": {},
+              "value": 268435456
+            }
+          ],
+          "uhr.pipeline.outstanding_chunks": [
+            {
+              "attributes": {},
+              "value": 0
+            }
+          ],
+          "uhr.pipeline.wait_seconds": [
+            {
+              "attributes": {
+                "queue": "write"
+              },
+              "count": 256,
+              "max": 5.34e-05,
+              "min": 1.53e-07,
+              "sum": 0.0019256970000000012
+            },
+            {
+              "attributes": {
+                "queue": "task"
+              },
+              "count": 256,
+              "max": 0.000265266,
+              "min": 2.5e-08,
+              "sum": 0.00047325199999999985
+            },
+            {
+              "attributes": {
+                "queue": "collect"
+              },
+              "count": 256,
+              "max": 0.098270625,
+              "min": 1.19e-07,
+              "sum": 3.0295758969999995
+            }
+          ],
+          "uhr.stage.duration_seconds": [
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "discover"
+              },
+              "count": 2,
+              "max": 0.176994067,
+              "min": 0.018200811,
+              "sum": 0.19519487800000002
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "extract"
+              },
+              "count": 1,
+              "max": 3.076756227,
+              "min": 3.076756227,
+              "sum": 3.076756227
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "extraction-budget"
+              },
+              "count": 1,
+              "max": 2.448e-05,
+              "min": 2.448e-05,
+              "sum": 2.448e-05
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-open"
+              },
+              "count": 1,
+              "max": 0.000330895,
+              "min": 0.000330895,
+              "sum": 0.000330895
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "config"
+              },
+              "count": 1,
+              "max": 0.000168883,
+              "min": 0.000168883,
+              "sum": 0.000168883
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-snapshot"
+              },
+              "count": 1,
+              "max": 0.019558596,
+              "min": 0.019558596,
+              "sum": 0.019558596
+            }
+          ],
+          "uhr.stages": [
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "discover"
+              },
+              "value": 2
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "extract"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "extraction-budget"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "config"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-open"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-snapshot"
+              },
+              "value": 1
+            }
+          ]
+        }
+      },
+      "extraction_patches_per_second": 83.20451186658148,
+      "identical_across_workers": true,
+      "output_bytes": 322063365,
+      "output_mb_per_second": 99.82707006832088,
+      "passed": true,
+      "plan_sha256": "d2e4f555b65a601af7d23f828f31b92fcc564d0a78569a05f939794c6ea15069",
+      "planned_tasks": 256,
+      "rss_bound_kib": 327680,
+      "stats": {
+        "accepted_count": 256,
+        "candidate_count": 4720,
+        "class_histogram": [
+          58680360,
+          2821465,
+          53838,
+          600798,
+          4952403,
+          0,
+          0
+        ],
+        "completed_count": 256,
+        "per_split": {
+          "test": {
+            "augmentation_expansion_ratio": 0.0,
+            "augmented_patch_count": 0,
+            "base_patch_count": 19,
+            "class_histogram": [
+              4405377,
+              306598,
+              11322,
+              0,
+              257439,
+              0,
+              0
+            ],
+            "class_ratio": [
+              0.8844831366288034,
+              0.061556765907689145,
+              0.002273158023231908,
+              0.0,
+              0.05168693944027549,
+              0.0,
+              0.0
+            ],
+            "nodata_ratio_distribution": [
+              9,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              10
+            ],
+            "patch_count": 19,
+            "pixel_count": 4980736,
+            "valid_ratio_distribution": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              19
+            ]
+          },
+          "train": {
+            "augmentation_expansion_ratio": 0.0,
+            "augmented_patch_count": 0,
+            "base_patch_count": 225,
+            "class_histogram": [
+              51129255,
+              2514867,
+              42516,
+              600798,
+              4694964,
+              0,
+              0
+            ],
+            "class_ratio": [
+              0.8668561299641927,
+              0.04263758341471354,
+              0.0007208251953125,
+              0.010186055501302084,
+              0.07959940592447917,
+              0.0,
+              0.0
+            ],
+            "nodata_ratio_distribution": [
+              164,
+              2,
+              1,
+              1,
+              0,
+              1,
+              0,
+              1,
+              0,
+              55
+            ],
+            "patch_count": 225,
+            "pixel_count": 58982400,
+            "valid_ratio_distribution": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              225
+            ]
+          },
+          "val": {
+            "augmentation_expansion_ratio": 0.0,
+            "augmented_patch_count": 0,
+            "base_patch_count": 12,
+            "class_histogram": [
+              3145728,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "class_ratio": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "nodata_ratio_distribution": [
+              5,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              7
+            ],
+            "patch_count": 12,
+            "pixel_count": 3145728,
+            "valid_ratio_distribution": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              12
+            ]
+          }
+        },
+        "planned_count": 256,
+        "ratio_distribution_bins": "[0.0,0.1),...,[0.8,0.9),[0.9,1.0]",
+        "rejected_count": 4464,
+        "rejected_nodata_count": 0,
+        "rejection_reasons": {
+          "BENCHMARK_NOT_SELECTED": 3874,
+          "REJECTED_CROSS_SPLIT_BOUNDARY": 299,
+          "REJECTED_GUARD_BAND": 291,
+          "REJECTED_IMAGE_NODATA": 0
+        },
+        "scene_count": 1,
+        "schema_version": 1,
+        "split_counts": [
+          225,
+          12,
+          19
+        ]
+      },
+      "validate_base": {
+        "resource": {
+          "cpu_percent": "40%",
+          "exit_code": 0,
+          "input_blocks": 1054159,
+          "output_blocks": 192,
+          "peak_rss_kib": 106152,
+          "system_seconds": 0.28,
+          "user_seconds": 2.86,
+          "wall_seconds": 7.81
+        },
+        "sdk_metrics": {
+          "uhr.command.duration_seconds": [
+            {
+              "attributes": {
+                "command": "validate-base",
+                "outcome": "success"
+              },
+              "count": 1,
+              "max": 7.781222777,
+              "min": 7.781222777,
+              "sum": 7.781222777
+            }
+          ],
+          "uhr.commands": [
+            {
+              "attributes": {
+                "command": "validate-base",
+                "outcome": "success"
+              },
+              "value": 1
+            }
+          ],
+          "uhr.stage.duration_seconds": [
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "config"
+              },
+              "count": 1,
+              "max": 0.000138614,
+              "min": 0.000138614,
+              "sum": 0.000138614
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "validate-base"
+              },
+              "count": 1,
+              "max": 7.562843835,
+              "min": 7.562843835,
+              "sum": 7.562843835
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-snapshot"
+              },
+              "count": 1,
+              "max": 0.017253654,
+              "min": 0.017253654,
+              "sum": 0.017253654
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "discover"
+              },
+              "count": 2,
+              "max": 0.191620272,
+              "min": 0.031818859,
+              "sum": 0.223439131
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-open"
+              },
+              "count": 1,
+              "max": 0.000419467,
+              "min": 0.000419467,
+              "sum": 0.000419467
+            }
+          ],
+          "uhr.stages": [
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "config"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "validate-base"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-snapshot"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "discover"
+              },
+              "value": 2
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-open"
+              },
+              "value": 1
+            }
+          ]
+        }
+      },
+      "workers": 4
+    },
+    {
+      "base_plan_sha256": "98b449d8ceacb2c7dde15a501c75113573c09ebf247ca346bc526c2f2e16e08f",
+      "base_tasks": 4130,
+      "controlled_buffers_bounded": true,
+      "dataset_digest_excluding_run_json": "861df199090b7130cc33e105736d2227458234bd0d3c84e2f187742acd9b7bda",
+      "exit_gauges_zero": true,
+      "extract": {
+        "resource": {
+          "cpu_percent": "29%",
+          "exit_code": 0,
+          "input_blocks": 4215928,
+          "output_blocks": 2585768,
+          "peak_rss_kib": 110520,
+          "system_seconds": 2.27,
+          "user_seconds": 24.1,
+          "wall_seconds": 88.79
+        },
+        "sdk_metrics": {
+          "uhr.command.duration_seconds": [
+            {
+              "attributes": {
+                "command": "extract",
+                "outcome": "success"
+              },
+              "count": 1,
+              "max": 88.769179097,
+              "min": 88.769179097,
+              "sum": 88.769179097
+            }
+          ],
+          "uhr.commands": [
+            {
+              "attributes": {
+                "command": "extract",
+                "outcome": "success"
+              },
+              "value": 1
+            }
+          ],
+          "uhr.manifest.buffered_bytes": [
+            {
+              "attributes": {},
+              "value": 0
+            }
+          ],
+          "uhr.manifest.buffered_rows": [
+            {
+              "attributes": {},
+              "value": 0
+            }
+          ],
+          "uhr.manifest.row_limit": [
+            {
+              "attributes": {},
+              "value": 180
+            }
+          ],
+          "uhr.manifest.sampled_bytes": [
+            {
+              "attributes": {},
+              "count": 1037,
+              "max": 582723.0,
+              "min": 0.0,
+              "sum": 154065109.0
+            }
+          ],
+          "uhr.manifest.sampled_rows": [
+            {
+              "attributes": {},
+              "count": 1037,
+              "max": 180.0,
+              "min": 0.0,
+              "sum": 90224.0
+            }
+          ],
+          "uhr.pipeline.admitted_bytes": [
+            {
+              "attributes": {},
+              "count": 2049,
+              "max": 47238120.0,
+              "min": 0.0,
+              "sum": 80525248560.0
+            }
+          ],
+          "uhr.pipeline.admitted_chunks": [
+            {
+              "attributes": {},
+              "count": 2049,
+              "max": 3.0,
+              "min": 0.0,
+              "sum": 5114.0
+            }
+          ],
+          "uhr.pipeline.capacity_bytes": [
+            {
+              "attributes": {},
+              "value": 189543744
+            }
+          ],
+          "uhr.pipeline.inflight_bytes": [
+            {
+              "attributes": {},
+              "value": 0
+            }
+          ],
+          "uhr.pipeline.memory_budget_bytes": [
+            {
+              "attributes": {},
+              "value": 268435456
+            }
+          ],
+          "uhr.pipeline.outstanding_chunks": [
+            {
+              "attributes": {},
+              "value": 0
+            }
+          ],
+          "uhr.pipeline.wait_seconds": [
+            {
+              "attributes": {
+                "queue": "task"
+              },
+              "count": 1024,
+              "max": 7.7634e-05,
+              "min": 8.3e-08,
+              "sum": 0.0006953150000000007
+            },
+            {
+              "attributes": {
+                "queue": "collect"
+              },
+              "count": 1024,
+              "max": 0.472678744,
+              "min": 0.020412914,
+              "sum": 88.33666081599998
+            },
+            {
+              "attributes": {
+                "queue": "write"
+              },
+              "count": 1024,
+              "max": 8.3413e-05,
+              "min": 5.251e-06,
+              "sum": 0.023950736000000004
+            }
+          ],
+          "uhr.stage.duration_seconds": [
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-open"
+              },
+              "count": 1,
+              "max": 0.008477182,
+              "min": 0.008477182,
+              "sum": 0.008477182
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "config"
+              },
+              "count": 1,
+              "max": 0.000141782,
+              "min": 0.000141782,
+              "sum": 0.000141782
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "extract"
+              },
+              "count": 1,
+              "max": 88.461522281,
+              "min": 88.461522281,
+              "sum": 88.461522281
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "extraction-budget"
+              },
+              "count": 1,
+              "max": 2.3118e-05,
+              "min": 2.3118e-05,
+              "sum": 2.3118e-05
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-snapshot"
+              },
+              "count": 1,
+              "max": 0.016057244,
+              "min": 0.016057244,
+              "sum": 0.016057244
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "discover"
+              },
+              "count": 2,
+              "max": 0.274526454,
+              "min": 0.055089408,
+              "sum": 0.329615862
+            }
+          ],
+          "uhr.stages": [
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "config"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "extract"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "extraction-budget"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-snapshot"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "discover"
+              },
+              "value": 2
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-open"
+              },
+              "value": 1
+            }
+          ]
+        }
+      },
+      "extraction_patches_per_second": 11.575654291221003,
+      "identical_across_workers": true,
+      "output_bytes": 1319290529,
+      "output_mb_per_second": 14.222833396295156,
+      "passed": true,
+      "plan_sha256": "2988e6a138da52007a96838ec3e238d2efe0009171fde711ad473096d8b27772",
+      "planned_tasks": 1024,
+      "rss_bound_kib": 327680,
+      "stats": {
+        "accepted_count": 1024,
+        "candidate_count": 4720,
+        "class_histogram": [
+          233408393,
+          11167714,
+          214167,
+          2369427,
+          21275755,
+          0,
+          0
+        ],
+        "completed_count": 1024,
+        "per_split": {
+          "test": {
+            "augmentation_expansion_ratio": 0.0,
+            "augmented_patch_count": 0,
+            "base_patch_count": 79,
+            "class_histogram": [
+              18946020,
+              1194035,
+              10410,
+              177564,
+              381347,
+              0,
+              0
+            ],
+            "class_ratio": [
+              0.9148522871959058,
+              0.05765673480456388,
+              0.0005026708675336234,
+              0.008574087408524526,
+              0.01841421972347211,
+              0.0,
+              0.0
+            ],
+            "nodata_ratio_distribution": [
+              31,
+              0,
+              1,
+              1,
+              0,
+              1,
+              1,
+              0,
+              1,
+              43
+            ],
+            "patch_count": 79,
+            "pixel_count": 20709376,
+            "valid_ratio_distribution": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              79
+            ]
+          },
+          "train": {
+            "augmentation_expansion_ratio": 0.0,
+            "augmented_patch_count": 0,
+            "base_patch_count": 894,
+            "class_histogram": [
+              201093029,
+              9973679,
+              203757,
+              2191863,
+              20894408,
+              0,
+              0
+            ],
+            "class_ratio": [
+              0.8580637895554237,
+              0.042557680100135886,
+              0.0008694309516241086,
+              0.009352677620497326,
+              0.08915642177231893,
+              0.0,
+              0.0
+            ],
+            "nodata_ratio_distribution": [
+              673,
+              4,
+              4,
+              4,
+              3,
+              3,
+              3,
+              5,
+              2,
+              193
+            ],
+            "patch_count": 894,
+            "pixel_count": 234356736,
+            "valid_ratio_distribution": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              894
+            ]
+          },
+          "val": {
+            "augmentation_expansion_ratio": 0.0,
+            "augmented_patch_count": 0,
+            "base_patch_count": 51,
+            "class_histogram": [
+              13369344,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "class_ratio": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "nodata_ratio_distribution": [
+              20,
+              0,
+              2,
+              0,
+              0,
+              1,
+              0,
+              1,
+              0,
+              27
+            ],
+            "patch_count": 51,
+            "pixel_count": 13369344,
+            "valid_ratio_distribution": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              51
+            ]
+          }
+        },
+        "planned_count": 1024,
+        "ratio_distribution_bins": "[0.0,0.1),...,[0.8,0.9),[0.9,1.0]",
+        "rejected_count": 3696,
+        "rejected_nodata_count": 0,
+        "rejection_reasons": {
+          "BENCHMARK_NOT_SELECTED": 3106,
+          "REJECTED_CROSS_SPLIT_BOUNDARY": 299,
+          "REJECTED_GUARD_BAND": 291,
+          "REJECTED_IMAGE_NODATA": 0
+        },
+        "scene_count": 1,
+        "schema_version": 1,
+        "split_counts": [
+          894,
+          51,
+          79
+        ]
+      },
+      "validate_base": {
+        "resource": {
+          "cpu_percent": "38%",
+          "exit_code": 0,
+          "input_blocks": 4212337,
+          "output_blocks": 200,
+          "peak_rss_kib": 109352,
+          "system_seconds": 1.37,
+          "user_seconds": 10.94,
+          "wall_seconds": 32.05
+        },
+        "sdk_metrics": {
+          "uhr.command.duration_seconds": [
+            {
+              "attributes": {
+                "command": "validate-base",
+                "outcome": "success"
+              },
+              "count": 1,
+              "max": 32.01935388,
+              "min": 32.01935388,
+              "sum": 32.01935388
+            }
+          ],
+          "uhr.commands": [
+            {
+              "attributes": {
+                "command": "validate-base",
+                "outcome": "success"
+              },
+              "value": 1
+            }
+          ],
+          "uhr.stage.duration_seconds": [
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "config"
+              },
+              "count": 1,
+              "max": 0.000198089,
+              "min": 0.000198089,
+              "sum": 0.000198089
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-open"
+              },
+              "count": 1,
+              "max": 0.000360928,
+              "min": 0.000360928,
+              "sum": 0.000360928
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "discover"
+              },
+              "count": 2,
+              "max": 0.174337197,
+              "min": 0.126357863,
+              "sum": 0.30069506
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "validate-base"
+              },
+              "count": 1,
+              "max": 31.811443395,
+              "min": 31.811443395,
+              "sum": 31.811443395
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-snapshot"
+              },
+              "count": 1,
+              "max": 0.024707831,
+              "min": 0.024707831,
+              "sum": 0.024707831
+            }
+          ],
+          "uhr.stages": [
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "validate-base"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "config"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-open"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "discover"
+              },
+              "value": 2
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-snapshot"
+              },
+              "value": 1
+            }
+          ]
+        }
+      },
+      "workers": 1
+    },
+    {
+      "base_plan_sha256": "98b449d8ceacb2c7dde15a501c75113573c09ebf247ca346bc526c2f2e16e08f",
+      "base_tasks": 4130,
+      "controlled_buffers_bounded": true,
+      "dataset_digest_excluding_run_json": "861df199090b7130cc33e105736d2227458234bd0d3c84e2f187742acd9b7bda",
+      "exit_gauges_zero": true,
+      "extract": {
+        "resource": {
+          "cpu_percent": "112%",
+          "exit_code": 0,
+          "input_blocks": 4213278,
+          "output_blocks": 2585408,
+          "peak_rss_kib": 131644,
+          "system_seconds": 1.93,
+          "user_seconds": 23.85,
+          "wall_seconds": 22.85
+        },
+        "sdk_metrics": {
+          "uhr.command.duration_seconds": [
+            {
+              "attributes": {
+                "command": "extract",
+                "outcome": "success"
+              },
+              "count": 1,
+              "max": 22.831209605,
+              "min": 22.831209605,
+              "sum": 22.831209605
+            }
+          ],
+          "uhr.commands": [
+            {
+              "attributes": {
+                "command": "extract",
+                "outcome": "success"
+              },
+              "value": 1
+            }
+          ],
+          "uhr.manifest.buffered_bytes": [
+            {
+              "attributes": {},
+              "value": 0
+            }
+          ],
+          "uhr.manifest.buffered_rows": [
+            {
+              "attributes": {},
+              "value": 0
+            }
+          ],
+          "uhr.manifest.row_limit": [
+            {
+              "attributes": {},
+              "value": 180
+            }
+          ],
+          "uhr.manifest.sampled_bytes": [
+            {
+              "attributes": {},
+              "count": 1037,
+              "max": 582723.0,
+              "min": 0.0,
+              "sum": 154065109.0
+            }
+          ],
+          "uhr.manifest.sampled_rows": [
+            {
+              "attributes": {},
+              "count": 1037,
+              "max": 180.0,
+              "min": 0.0,
+              "sum": 90224.0
+            }
+          ],
+          "uhr.pipeline.admitted_bytes": [
+            {
+              "attributes": {},
+              "count": 2049,
+              "max": 94476240.0,
+              "min": 0.0,
+              "sum": 176891013360.0
+            }
+          ],
+          "uhr.pipeline.admitted_chunks": [
+            {
+              "attributes": {},
+              "count": 2049,
+              "max": 6.0,
+              "min": 0.0,
+              "sum": 11234.0
+            }
+          ],
+          "uhr.pipeline.capacity_bytes": [
+            {
+              "attributes": {},
+              "value": 187446592
+            }
+          ],
+          "uhr.pipeline.inflight_bytes": [
+            {
+              "attributes": {},
+              "value": 0
+            }
+          ],
+          "uhr.pipeline.memory_budget_bytes": [
+            {
+              "attributes": {},
+              "value": 268435456
+            }
+          ],
+          "uhr.pipeline.outstanding_chunks": [
+            {
+              "attributes": {},
+              "value": 0
+            }
+          ],
+          "uhr.pipeline.wait_seconds": [
+            {
+              "attributes": {
+                "queue": "collect"
+              },
+              "count": 1024,
+              "max": 0.132225071,
+              "min": 2.33e-07,
+              "sum": 22.247069649
+            },
+            {
+              "attributes": {
+                "queue": "write"
+              },
+              "count": 1024,
+              "max": 0.015165061,
+              "min": 2.37e-07,
+              "sum": 0.04846847000000004
+            },
+            {
+              "attributes": {
+                "queue": "task"
+              },
+              "count": 1024,
+              "max": 6.2513e-05,
+              "min": 3.1e-08,
+              "sum": 0.0005518930000000005
+            }
+          ],
+          "uhr.stage.duration_seconds": [
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-open"
+              },
+              "count": 1,
+              "max": 0.000351953,
+              "min": 0.000351953,
+              "sum": 0.000351953
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "discover"
+              },
+              "count": 2,
+              "max": 0.336818077,
+              "min": 0.10199308,
+              "sum": 0.438811157
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "extract"
+              },
+              "count": 1,
+              "max": 22.43538187,
+              "min": 22.43538187,
+              "sum": 22.43538187
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "config"
+              },
+              "count": 1,
+              "max": 0.000155679,
+              "min": 0.000155679,
+              "sum": 0.000155679
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "extraction-budget"
+              },
+              "count": 1,
+              "max": 2.633e-05,
+              "min": 2.633e-05,
+              "sum": 2.633e-05
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-snapshot"
+              },
+              "count": 1,
+              "max": 0.045665247,
+              "min": 0.045665247,
+              "sum": 0.045665247
+            }
+          ],
+          "uhr.stages": [
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-open"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "extract"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "discover"
+              },
+              "value": 2
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "extraction-budget"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "config"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-snapshot"
+              },
+              "value": 1
+            }
+          ]
+        }
+      },
+      "extraction_patches_per_second": 45.64219169227807,
+      "identical_across_workers": true,
+      "output_bytes": 1319290529,
+      "output_mb_per_second": 56.07987867894111,
+      "passed": true,
+      "plan_sha256": "2988e6a138da52007a96838ec3e238d2efe0009171fde711ad473096d8b27772",
+      "planned_tasks": 1024,
+      "rss_bound_kib": 327680,
+      "stats": {
+        "accepted_count": 1024,
+        "candidate_count": 4720,
+        "class_histogram": [
+          233408393,
+          11167714,
+          214167,
+          2369427,
+          21275755,
+          0,
+          0
+        ],
+        "completed_count": 1024,
+        "per_split": {
+          "test": {
+            "augmentation_expansion_ratio": 0.0,
+            "augmented_patch_count": 0,
+            "base_patch_count": 79,
+            "class_histogram": [
+              18946020,
+              1194035,
+              10410,
+              177564,
+              381347,
+              0,
+              0
+            ],
+            "class_ratio": [
+              0.9148522871959058,
+              0.05765673480456388,
+              0.0005026708675336234,
+              0.008574087408524526,
+              0.01841421972347211,
+              0.0,
+              0.0
+            ],
+            "nodata_ratio_distribution": [
+              31,
+              0,
+              1,
+              1,
+              0,
+              1,
+              1,
+              0,
+              1,
+              43
+            ],
+            "patch_count": 79,
+            "pixel_count": 20709376,
+            "valid_ratio_distribution": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              79
+            ]
+          },
+          "train": {
+            "augmentation_expansion_ratio": 0.0,
+            "augmented_patch_count": 0,
+            "base_patch_count": 894,
+            "class_histogram": [
+              201093029,
+              9973679,
+              203757,
+              2191863,
+              20894408,
+              0,
+              0
+            ],
+            "class_ratio": [
+              0.8580637895554237,
+              0.042557680100135886,
+              0.0008694309516241086,
+              0.009352677620497326,
+              0.08915642177231893,
+              0.0,
+              0.0
+            ],
+            "nodata_ratio_distribution": [
+              673,
+              4,
+              4,
+              4,
+              3,
+              3,
+              3,
+              5,
+              2,
+              193
+            ],
+            "patch_count": 894,
+            "pixel_count": 234356736,
+            "valid_ratio_distribution": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              894
+            ]
+          },
+          "val": {
+            "augmentation_expansion_ratio": 0.0,
+            "augmented_patch_count": 0,
+            "base_patch_count": 51,
+            "class_histogram": [
+              13369344,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "class_ratio": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "nodata_ratio_distribution": [
+              20,
+              0,
+              2,
+              0,
+              0,
+              1,
+              0,
+              1,
+              0,
+              27
+            ],
+            "patch_count": 51,
+            "pixel_count": 13369344,
+            "valid_ratio_distribution": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              51
+            ]
+          }
+        },
+        "planned_count": 1024,
+        "ratio_distribution_bins": "[0.0,0.1),...,[0.8,0.9),[0.9,1.0]",
+        "rejected_count": 3696,
+        "rejected_nodata_count": 0,
+        "rejection_reasons": {
+          "BENCHMARK_NOT_SELECTED": 3106,
+          "REJECTED_CROSS_SPLIT_BOUNDARY": 299,
+          "REJECTED_GUARD_BAND": 291,
+          "REJECTED_IMAGE_NODATA": 0
+        },
+        "scene_count": 1,
+        "schema_version": 1,
+        "split_counts": [
+          894,
+          51,
+          79
+        ]
+      },
+      "validate_base": {
+        "resource": {
+          "cpu_percent": "40%",
+          "exit_code": 0,
+          "input_blocks": 4212337,
+          "output_blocks": 232,
+          "peak_rss_kib": 109476,
+          "system_seconds": 1.49,
+          "user_seconds": 11.0,
+          "wall_seconds": 31.07
+        },
+        "sdk_metrics": {
+          "uhr.command.duration_seconds": [
+            {
+              "attributes": {
+                "command": "validate-base",
+                "outcome": "success"
+              },
+              "count": 1,
+              "max": 31.040401591,
+              "min": 31.040401591,
+              "sum": 31.040401591
+            }
+          ],
+          "uhr.commands": [
+            {
+              "attributes": {
+                "command": "validate-base",
+                "outcome": "success"
+              },
+              "value": 1
+            }
+          ],
+          "uhr.stage.duration_seconds": [
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "discover"
+              },
+              "count": 2,
+              "max": 0.349877938,
+              "min": 0.101854304,
+              "sum": 0.451732242
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "config"
+              },
+              "count": 1,
+              "max": 0.000201433,
+              "min": 0.000201433,
+              "sum": 0.000201433
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-open"
+              },
+              "count": 1,
+              "max": 0.000393745,
+              "min": 0.000393745,
+              "sum": 0.000393745
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "validate-base"
+              },
+              "count": 1,
+              "max": 30.662996346,
+              "min": 30.662996346,
+              "sum": 30.662996346
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-snapshot"
+              },
+              "count": 1,
+              "max": 0.019334216,
+              "min": 0.019334216,
+              "sum": 0.019334216
+            }
+          ],
+          "uhr.stages": [
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-snapshot"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "discover"
+              },
+              "value": 2
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "config"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-open"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "validate-base"
+              },
+              "value": 1
+            }
+          ]
+        }
+      },
+      "workers": 2
+    },
+    {
+      "base_plan_sha256": "98b449d8ceacb2c7dde15a501c75113573c09ebf247ca346bc526c2f2e16e08f",
+      "base_tasks": 4130,
+      "controlled_buffers_bounded": true,
+      "dataset_digest_excluding_run_json": "861df199090b7130cc33e105736d2227458234bd0d3c84e2f187742acd9b7bda",
+      "exit_gauges_zero": true,
+      "extract": {
+        "resource": {
+          "cpu_percent": "204%",
+          "exit_code": 0,
+          "input_blocks": 4215144,
+          "output_blocks": 2585408,
+          "peak_rss_kib": 146300,
+          "system_seconds": 2.15,
+          "user_seconds": 23.84,
+          "wall_seconds": 12.7
+        },
+        "sdk_metrics": {
+          "uhr.command.duration_seconds": [
+            {
+              "attributes": {
+                "command": "extract",
+                "outcome": "success"
+              },
+              "count": 1,
+              "max": 12.665777954,
+              "min": 12.665777954,
+              "sum": 12.665777954
+            }
+          ],
+          "uhr.commands": [
+            {
+              "attributes": {
+                "command": "extract",
+                "outcome": "success"
+              },
+              "value": 1
+            }
+          ],
+          "uhr.manifest.buffered_bytes": [
+            {
+              "attributes": {},
+              "value": 0
+            }
+          ],
+          "uhr.manifest.buffered_rows": [
+            {
+              "attributes": {},
+              "value": 0
+            }
+          ],
+          "uhr.manifest.row_limit": [
+            {
+              "attributes": {},
+              "value": 180
+            }
+          ],
+          "uhr.manifest.sampled_bytes": [
+            {
+              "attributes": {},
+              "count": 1037,
+              "max": 582723.0,
+              "min": 0.0,
+              "sum": 154065109.0
+            }
+          ],
+          "uhr.manifest.sampled_rows": [
+            {
+              "attributes": {},
+              "count": 1037,
+              "max": 180.0,
+              "min": 0.0,
+              "sum": 90224.0
+            }
+          ],
+          "uhr.pipeline.admitted_bytes": [
+            {
+              "attributes": {},
+              "count": 2049,
+              "max": 173206440.0,
+              "min": 0.0,
+              "sum": 336870779760.0
+            }
+          ],
+          "uhr.pipeline.admitted_chunks": [
+            {
+              "attributes": {},
+              "count": 2049,
+              "max": 11.0,
+              "min": 0.0,
+              "sum": 21394.0
+            }
+          ],
+          "uhr.pipeline.capacity_bytes": [
+            {
+              "attributes": {},
+              "value": 183252288
+            }
+          ],
+          "uhr.pipeline.inflight_bytes": [
+            {
+              "attributes": {},
+              "value": 0
+            }
+          ],
+          "uhr.pipeline.memory_budget_bytes": [
+            {
+              "attributes": {},
+              "value": 268435456
+            }
+          ],
+          "uhr.pipeline.outstanding_chunks": [
+            {
+              "attributes": {},
+              "value": 0
+            }
+          ],
+          "uhr.pipeline.wait_seconds": [
+            {
+              "attributes": {
+                "queue": "task"
+              },
+              "count": 1024,
+              "max": 0.000133173,
+              "min": 2.7e-08,
+              "sum": 0.0013802989999999995
+            },
+            {
+              "attributes": {
+                "queue": "write"
+              },
+              "count": 1024,
+              "max": 0.013736643,
+              "min": 2.16e-07,
+              "sum": 0.131040705
+            },
+            {
+              "attributes": {
+                "queue": "collect"
+              },
+              "count": 1024,
+              "max": 0.106357963,
+              "min": 1.1e-07,
+              "sum": 12.375393785000009
+            }
+          ],
+          "uhr.stage.duration_seconds": [
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-open"
+              },
+              "count": 1,
+              "max": 0.000376121,
+              "min": 0.000376121,
+              "sum": 0.000376121
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "discover"
+              },
+              "count": 2,
+              "max": 0.182693393,
+              "min": 0.020682396,
+              "sum": 0.203375789
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-snapshot"
+              },
+              "count": 1,
+              "max": 0.026619359,
+              "min": 0.026619359,
+              "sum": 0.026619359
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "extract"
+              },
+              "count": 1,
+              "max": 12.444587435,
+              "min": 12.444587435,
+              "sum": 12.444587435
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "extraction-budget"
+              },
+              "count": 1,
+              "max": 2.4907e-05,
+              "min": 2.4907e-05,
+              "sum": 2.4907e-05
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "config"
+              },
+              "count": 1,
+              "max": 0.000188022,
+              "min": 0.000188022,
+              "sum": 0.000188022
+            }
+          ],
+          "uhr.stages": [
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "extract"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "discover"
+              },
+              "value": 2
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "config"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "extraction-budget"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-open"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-snapshot"
+              },
+              "value": 1
+            }
+          ]
+        }
+      },
+      "extraction_patches_per_second": 82.28476880800669,
+      "identical_across_workers": true,
+      "output_bytes": 1319290529,
+      "output_mb_per_second": 101.10206545270778,
+      "passed": true,
+      "plan_sha256": "2988e6a138da52007a96838ec3e238d2efe0009171fde711ad473096d8b27772",
+      "planned_tasks": 1024,
+      "rss_bound_kib": 327680,
+      "stats": {
+        "accepted_count": 1024,
+        "candidate_count": 4720,
+        "class_histogram": [
+          233408393,
+          11167714,
+          214167,
+          2369427,
+          21275755,
+          0,
+          0
+        ],
+        "completed_count": 1024,
+        "per_split": {
+          "test": {
+            "augmentation_expansion_ratio": 0.0,
+            "augmented_patch_count": 0,
+            "base_patch_count": 79,
+            "class_histogram": [
+              18946020,
+              1194035,
+              10410,
+              177564,
+              381347,
+              0,
+              0
+            ],
+            "class_ratio": [
+              0.9148522871959058,
+              0.05765673480456388,
+              0.0005026708675336234,
+              0.008574087408524526,
+              0.01841421972347211,
+              0.0,
+              0.0
+            ],
+            "nodata_ratio_distribution": [
+              31,
+              0,
+              1,
+              1,
+              0,
+              1,
+              1,
+              0,
+              1,
+              43
+            ],
+            "patch_count": 79,
+            "pixel_count": 20709376,
+            "valid_ratio_distribution": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              79
+            ]
+          },
+          "train": {
+            "augmentation_expansion_ratio": 0.0,
+            "augmented_patch_count": 0,
+            "base_patch_count": 894,
+            "class_histogram": [
+              201093029,
+              9973679,
+              203757,
+              2191863,
+              20894408,
+              0,
+              0
+            ],
+            "class_ratio": [
+              0.8580637895554237,
+              0.042557680100135886,
+              0.0008694309516241086,
+              0.009352677620497326,
+              0.08915642177231893,
+              0.0,
+              0.0
+            ],
+            "nodata_ratio_distribution": [
+              673,
+              4,
+              4,
+              4,
+              3,
+              3,
+              3,
+              5,
+              2,
+              193
+            ],
+            "patch_count": 894,
+            "pixel_count": 234356736,
+            "valid_ratio_distribution": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              894
+            ]
+          },
+          "val": {
+            "augmentation_expansion_ratio": 0.0,
+            "augmented_patch_count": 0,
+            "base_patch_count": 51,
+            "class_histogram": [
+              13369344,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "class_ratio": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "nodata_ratio_distribution": [
+              20,
+              0,
+              2,
+              0,
+              0,
+              1,
+              0,
+              1,
+              0,
+              27
+            ],
+            "patch_count": 51,
+            "pixel_count": 13369344,
+            "valid_ratio_distribution": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              51
+            ]
+          }
+        },
+        "planned_count": 1024,
+        "ratio_distribution_bins": "[0.0,0.1),...,[0.8,0.9),[0.9,1.0]",
+        "rejected_count": 3696,
+        "rejected_nodata_count": 0,
+        "rejection_reasons": {
+          "BENCHMARK_NOT_SELECTED": 3106,
+          "REJECTED_CROSS_SPLIT_BOUNDARY": 299,
+          "REJECTED_GUARD_BAND": 291,
+          "REJECTED_IMAGE_NODATA": 0
+        },
+        "scene_count": 1,
+        "schema_version": 1,
+        "split_counts": [
+          894,
+          51,
+          79
+        ]
+      },
+      "validate_base": {
+        "resource": {
+          "cpu_percent": "40%",
+          "exit_code": 0,
+          "input_blocks": 4212337,
+          "output_blocks": 200,
+          "peak_rss_kib": 109444,
+          "system_seconds": 1.63,
+          "user_seconds": 10.95,
+          "wall_seconds": 31.12
+        },
+        "sdk_metrics": {
+          "uhr.command.duration_seconds": [
+            {
+              "attributes": {
+                "command": "validate-base",
+                "outcome": "success"
+              },
+              "count": 1,
+              "max": 31.09737165,
+              "min": 31.09737165,
+              "sum": 31.09737165
+            }
+          ],
+          "uhr.commands": [
+            {
+              "attributes": {
+                "command": "validate-base",
+                "outcome": "success"
+              },
+              "value": 1
+            }
+          ],
+          "uhr.stage.duration_seconds": [
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-open"
+              },
+              "count": 1,
+              "max": 0.000384476,
+              "min": 0.000384476,
+              "sum": 0.000384476
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "discover"
+              },
+              "count": 2,
+              "max": 0.189138834,
+              "min": 0.024452017,
+              "sum": 0.213590851
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-snapshot"
+              },
+              "count": 1,
+              "max": 0.087117251,
+              "min": 0.087117251,
+              "sum": 0.087117251
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "config"
+              },
+              "count": 1,
+              "max": 0.000185424,
+              "min": 0.000185424,
+              "sum": 0.000185424
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "validate-base"
+              },
+              "count": 1,
+              "max": 30.81260815,
+              "min": 30.81260815,
+              "sum": 30.81260815
+            }
+          ],
+          "uhr.stages": [
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "discover"
+              },
+              "value": 2
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-snapshot"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-open"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "validate-base"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "config"
+              },
+              "value": 1
+            }
+          ]
+        }
+      },
+      "workers": 4
+    }
+  ],
+  "meminfo": "MemTotal:       16261740 kB\nMemFree:        12082936 kB\nMemAvailable:   14188628 kB\nBuffers:           55688 kB\nCached:          2236984 kB\nSwapCached:        40076 kB\nActive:          1348232 kB\nInactive:        2089180 kB\nActive(anon):     433524 kB\nInactive(anon):   713516 kB\nActive(file):     914708 kB\nInactive(file):  1375664 kB\nUnevictable:          64 kB\nMlocked:              64 kB\nSwapTotal:       4194304 kB\nSwapFree:        1879804 kB\nDirty:               908 kB\nWriteback:             0 kB\nAnonPages:       1114808 kB\nMapped:           342048 kB\nShmem:              2324 kB\nKReclaimable:     175804 kB\nSlab:             283156 kB\nSReclaimable:     175804 kB\nSUnreclaim:       107352 kB\nKernelStack:       12800 kB\nPageTables:        42292 kB\nSecPageTables:         0 kB\nNFS_Unstable:          0 kB\nBounce:                0 kB\nWritebackTmp:          0 kB\nCommitLimit:    12325172 kB\nCommitted_AS:    6891868 kB\nVmallocTotal:   34359738367 kB\nVmallocUsed:      167304 kB\nVmallocChunk:          0 kB\nPercpu:             1888 kB\nHardwareCorrupted:     0 kB\nAnonHugePages:         0 kB\nShmemHugePages:        0 kB\nShmemPmdMapped:        0 kB\nFileHugePages:    157696 kB\nFilePmdMapped:    120832 kB\nUnaccepted:            0 kB\nBalloon:               0 kB\nHugePages_Total:       0\nHugePages_Free:        0\nHugePages_Rsvd:        0\nHugePages_Surp:        0\nHugepagesize:       2048 kB\nHugetlb:               0 kB\nDirectMap4k:       80896 kB\nDirectMap2M:     7141376 kB\nDirectMap1G:    18874368 kB\n",
+  "memory_budget_bytes": 268435456,
+  "method": "evenly subsampled frozen plan; excluded rows become BENCHMARK_NOT_SELECTED",
+  "output_storage": {
+    "mount": "SOURCE   FSTYPE OPTIONS\n/dev/sdd ext4   rw,relatime,discard,errors=remount-ro,data=ordered\n",
+    "path": "/home/f4o3/ResearchProjects/UHR-PreProcessor/.work/pressure/g-direct-tiled-20261001-d8b5c737/report"
+  },
+  "preparation": {
+    "plan": {
+      "resource": {
+        "cpu_percent": "82%",
+        "exit_code": 0,
+        "input_blocks": 501,
+        "output_blocks": 31816,
+        "peak_rss_kib": 61988,
+        "system_seconds": 0.04,
+        "user_seconds": 1.03,
+        "wall_seconds": 1.3
+      },
+      "sdk_metrics": {
+        "uhr.command.duration_seconds": [
+          {
+            "attributes": {
+              "command": "plan",
+              "outcome": "success"
+            },
+            "count": 1,
+            "max": 1.278959931,
+            "min": 1.278959931,
+            "sum": 1.278959931
+          }
+        ],
+        "uhr.commands": [
+          {
+            "attributes": {
+              "command": "plan",
+              "outcome": "success"
+            },
+            "value": 1
+          }
+        ],
+        "uhr.stage.duration_seconds": [
+          {
+            "attributes": {
+              "outcome": "success",
+              "stage": "discover"
+            },
+            "count": 2,
+            "max": 0.221267421,
+            "min": 0.053522035,
+            "sum": 0.274789456
+          },
+          {
+            "attributes": {
+              "outcome": "success",
+              "stage": "state-snapshot"
+            },
+            "count": 1,
+            "max": 0.146585281,
+            "min": 0.146585281,
+            "sum": 0.146585281
+          },
+          {
+            "attributes": {
+              "outcome": "success",
+              "stage": "plan"
+            },
+            "count": 1,
+            "max": 0.902972369,
+            "min": 0.902972369,
+            "sum": 0.902972369
+          },
+          {
+            "attributes": {
+              "outcome": "success",
+              "stage": "config"
+            },
+            "count": 1,
+            "max": 0.000165277,
+            "min": 0.000165277,
+            "sum": 0.000165277
+          },
+          {
+            "attributes": {
+              "outcome": "success",
+              "stage": "state-open"
+            },
+            "count": 1,
+            "max": 0.000368926,
+            "min": 0.000368926,
+            "sum": 0.000368926
+          }
+        ],
+        "uhr.stages": [
+          {
+            "attributes": {
+              "outcome": "success",
+              "stage": "state-open"
+            },
+            "value": 1
+          },
+          {
+            "attributes": {
+              "outcome": "success",
+              "stage": "config"
+            },
+            "value": 1
+          },
+          {
+            "attributes": {
+              "outcome": "success",
+              "stage": "state-snapshot"
+            },
+            "value": 1
+          },
+          {
+            "attributes": {
+              "outcome": "success",
+              "stage": "discover"
+            },
+            "value": 2
+          },
+          {
+            "attributes": {
+              "outcome": "success",
+              "stage": "plan"
+            },
+            "value": 1
+          }
+        ]
+      }
+    },
+    "scan": {
+      "resource": {
+        "cpu_percent": "91%",
+        "exit_code": 0,
+        "input_blocks": 14679,
+        "output_blocks": 37424,
+        "peak_rss_kib": 98788,
+        "system_seconds": 0.12,
+        "user_seconds": 9.11,
+        "wall_seconds": 10.05
+      },
+      "sdk_metrics": {
+        "uhr.command.duration_seconds": [
+          {
+            "attributes": {
+              "command": "scan",
+              "outcome": "success"
+            },
+            "count": 1,
+            "max": 10.020277652,
+            "min": 10.020277652,
+            "sum": 10.020277652
+          }
+        ],
+        "uhr.commands": [
+          {
+            "attributes": {
+              "command": "scan",
+              "outcome": "success"
+            },
+            "value": 1
+          }
+        ],
+        "uhr.stage.duration_seconds": [
+          {
+            "attributes": {
+              "outcome": "success",
+              "stage": "prepare-labels"
+            },
+            "count": 1,
+            "max": 6.841758659,
+            "min": 6.841758659,
+            "sum": 6.841758659
+          },
+          {
+            "attributes": {
+              "outcome": "success",
+              "stage": "state-snapshot"
+            },
+            "count": 1,
+            "max": 0.108455477,
+            "min": 0.108455477,
+            "sum": 0.108455477
+          },
+          {
+            "attributes": {
+              "outcome": "success",
+              "stage": "discover"
+            },
+            "count": 3,
+            "max": 0.190848457,
+            "min": 0.053825202,
+            "sum": 0.307702455
+          },
+          {
+            "attributes": {
+              "outcome": "success",
+              "stage": "state-open"
+            },
+            "count": 1,
+            "max": 0.007254516,
+            "min": 0.007254516,
+            "sum": 0.007254516
+          },
+          {
+            "attributes": {
+              "outcome": "success",
+              "stage": "scan"
+            },
+            "count": 1,
+            "max": 9.70631379,
+            "min": 9.70631379,
+            "sum": 9.70631379
+          },
+          {
+            "attributes": {
+              "outcome": "success",
+              "stage": "config"
+            },
+            "count": 1,
+            "max": 0.00014565,
+            "min": 0.00014565,
+            "sum": 0.00014565
+          }
+        ],
+        "uhr.stages": [
+          {
+            "attributes": {
+              "outcome": "success",
+              "stage": "discover"
+            },
+            "value": 3
+          },
+          {
+            "attributes": {
+              "outcome": "success",
+              "stage": "scan"
+            },
+            "value": 1
+          },
+          {
+            "attributes": {
+              "outcome": "success",
+              "stage": "config"
+            },
+            "value": 1
+          },
+          {
+            "attributes": {
+              "outcome": "success",
+              "stage": "state-open"
+            },
+            "value": 1
+          },
+          {
+            "attributes": {
+              "outcome": "success",
+              "stage": "state-snapshot"
+            },
+            "value": 1
+          },
+          {
+            "attributes": {
+              "outcome": "success",
+              "stage": "prepare-labels"
+            },
+            "value": 1
+          }
+        ]
+      }
+    }
+  },
+  "rss_growth": [
+    {
+      "largest_tasks": 1024,
+      "passed": true,
+      "peak_growth_kib": 3632,
+      "smallest_tasks": 64,
+      "workers": 1
+    },
+    {
+      "largest_tasks": 1024,
+      "passed": true,
+      "peak_growth_kib": 15632,
+      "smallest_tasks": 64,
+      "workers": 2
+    },
+    {
+      "largest_tasks": 1024,
+      "passed": true,
+      "peak_growth_kib": 15224,
+      "smallest_tasks": 64,
+      "workers": 4
+    }
+  ],
+  "rss_growth_tolerance_mb": 64,
+  "rss_tolerance_mb": 64,
+  "scenes": [
+    {
+      "bands": [
+        {
+          "block_height": 256,
+          "block_width": 256,
+          "dtype": "UInt16",
+          "nodata": "0"
+        },
+        {
+          "block_height": 256,
+          "block_width": 256,
+          "dtype": "UInt16",
+          "nodata": "0"
+        },
+        {
+          "block_height": 256,
+          "block_width": 256,
+          "dtype": "UInt16",
+          "nodata": "0"
+        },
+        {
+          "block_height": 256,
+          "block_width": 256,
+          "dtype": "UInt16",
+          "nodata": "0"
+        }
+      ],
+      "block_organization": "tiled_or_partial",
+      "compression": null,
+      "crs_wkt": "GEOGCS[\"China Geodetic Coordinate System 2000\",DATUM[\"China_2000\",SPHEROID[\"CGCS2000\",6378137,298.257222101004,AUTHORITY[\"EPSG\",\"1024\"]],AUTHORITY[\"EPSG\",\"1043\"]],PRIMEM[\"Greenwich\",0],UNIT[\"degree\",0.0174532925199433,AUTHORITY[\"EPSG\",\"9122\"]],AXIS[\"Latitude\",NORTH],AXIS[\"Longitude\",EAST],AUTHORITY[\"EPSG\",\"4490\"]]",
+      "footprint": {
+        "bbox": {
+          "max_x": 108.64079282874634,
+          "max_y": 40.911334971270584,
+          "min_x": 108.31411457365026,
+          "min_y": 40.66975523812413
+        },
+        "corners": [
+          {
+            "x": 108.31411457365026,
+            "y": 40.911334971270584
+          },
+          {
+            "x": 108.64079282874634,
+            "y": 40.911334971270584
+          },
+          {
+            "x": 108.64079282874634,
+            "y": 40.66975523812413
+          },
+          {
+            "x": 108.31411457365026,
+            "y": 40.66975523812413
+          }
+        ]
+      },
+      "geotransform": [
+        108.31411457365026,
+        7.94199924868332e-06,
+        0.0,
+        40.911334971270584,
+        0.0,
+        -7.94199924868332e-06
+      ],
+      "height": 30418,
+      "image": {
+        "mtime_nanos": 767433400,
+        "mtime_seconds": 1774151926,
+        "path": "/mnt/g/GFICE_ORIGINAL/images/train/GF2_PMS1_E108.5_N40.8_20221217_L3B0007012364.tif",
+        "size": 10045140939
+      },
+      "label": {
+        "mtime_nanos": 128125700,
+        "mtime_seconds": 1774147032,
+        "path": "/mnt/g/GFICE_ORIGINAL/labels/train/GF2_PMS1_E108.5_N40.8_20221217_L3B0007012364.png",
+        "size": 7128198
+      },
+      "planning_footprint": {
+        "bbox": {
+          "max_x": -30265.391064672735,
+          "max_y": 156934.8685257334,
+          "min_x": -57997.60392132623,
+          "min_y": 129946.32323212258
+        },
+        "vertices": [
+          {
+            "x": -57789.60541274381,
+            "y": 156934.8685257334
+          },
+          {
+            "x": -57359.54461430635,
+            "y": 156931.57341752254
+          },
+          {
+            "x": -56929.48362612201,
+            "y": 156928.30292323462
+          },
+          {
+            "x": -56499.42244961777,
+            "y": 156925.05704286793
+          },
+          {
+            "x": -56069.36108621365,
+            "y": 156921.83577641624
+          },
+          {
+            "x": -55639.299537335515,
+            "y": 156918.6391238778
+          },
+          {
+            "x": -55209.237804402226,
+            "y": 156915.46708524378
+          },
+          {
+            "x": -54779.175888839454,
+            "y": 156912.31966051224
+          },
+          {
+            "x": -54349.11379206989,
+            "y": 156909.1968496811
+          },
+          {
+            "x": -53919.05151551575,
+            "y": 156906.09865274222
+          },
+          {
+            "x": -53488.989060598076,
+            "y": 156903.02506969328
+          },
+          {
+            "x": -53058.9264287401,
+            "y": 156899.97610053004
+          },
+          {
+            "x": -52628.86362136667,
+            "y": 156896.95174524907
+          },
+          {
+            "x": -52198.800639897956,
+            "y": 156893.95200384478
+          },
+          {
+            "x": -51768.73748575977,
+            "y": 156890.97687631316
+          },
+          {
+            "x": -51338.674160372386,
+            "y": 156888.02636265196
+          },
+          {
+            "x": -50908.61066515906,
+            "y": 156885.10046285603
+          },
+          {
+            "x": -50478.54700154118,
+            "y": 156882.1991769204
+          },
+          {
+            "x": -50048.48317094427,
+            "y": 156879.32250484268
+          },
+          {
+            "x": -49618.41917478903,
+            "y": 156876.47044662002
+          },
+          {
+            "x": -49188.35501450034,
+            "y": 156873.64300224563
+          },
+          {
+            "x": -48758.29069149824,
+            "y": 156870.84017171618
+          },
+          {
+            "x": -48328.22620720707,
+            "y": 156868.06195502964
+          },
+          {
+            "x": -47898.16156304746,
+            "y": 156865.30835218096
+          },
+          {
+            "x": -47468.09676044494,
+            "y": 156862.57936316638
+          },
+          {
+            "x": -47038.03180082021,
+            "y": 156859.8749879831
+          },
+          {
+            "x": -46607.96668559773,
+            "y": 156857.1952266273
+          },
+          {
+            "x": -46177.90141619818,
+            "y": 156854.54007909464
+          },
+          {
+            "x": -45747.8359940471,
+            "y": 156851.90954538036
+          },
+          {
+            "x": -45317.770420565816,
+            "y": 156849.3036254843
+          },
+          {
+            "x": -44887.70469717435,
+            "y": 156846.7223193999
+          },
+          {
+            "x": -44457.63882529879,
+            "y": 156844.16562712472
+          },
+          {
+            "x": -44027.57280635972,
+            "y": 156841.63354865616
+          },
+          {
+            "x": -43597.506641781685,
+            "y": 156839.12608398835
+          },
+          {
+            "x": -43167.4403329856,
+            "y": 156836.64323312056
+          },
+          {
+            "x": -42737.37388139625,
+            "y": 156834.18499604866
+          },
+          {
+            "x": -42307.30728843519,
+            "y": 156831.7513727685
+          },
+          {
+            "x": -41877.24055552587,
+            "y": 156829.34236327713
+          },
+          {
+            "x": -41447.1736840882,
+            "y": 156826.95796757113
+          },
+          {
+            "x": -41017.10667554812,
+            "y": 156824.59818564798
+          },
+          {
+            "x": -40587.03953132576,
+            "y": 156822.2630175035
+          },
+          {
+            "x": -40156.97225284629,
+            "y": 156819.95246313585
+          },
+          {
+            "x": -39726.904841530006,
+            "y": 156817.66652254123
+          },
+          {
+            "x": -39296.837298801634,
+            "y": 156815.40519571447
+          },
+          {
+            "x": -38866.769626083274,
+            "y": 156813.1684826554
+          },
+          {
+            "x": -38436.70182479856,
+            "y": 156810.9563833612
+          },
+          {
+            "x": -38006.633896367726,
+            "y": 156808.76889782594
+          },
+          {
+            "x": -37576.56584221363,
+            "y": 156806.60602604915
+          },
+          {
+            "x": -37146.49766376094,
+            "y": 156804.46776802765
+          },
+          {
+            "x": -36716.42936243031,
+            "y": 156802.35412375702
+          },
+          {
+            "x": -36286.36093964756,
+            "y": 156800.26509323597
+          },
+          {
+            "x": -35856.29239683245,
+            "y": 156798.2006764613
+          },
+          {
+            "x": -35426.22373540842,
+            "y": 156796.16087342994
+          },
+          {
+            "x": -34996.154956796716,
+            "y": 156794.1456841381
+          },
+          {
+            "x": -34566.086062422706,
+            "y": 156792.15510858365
+          },
+          {
+            "x": -34136.017053706986,
+            "y": 156790.18914676644
+          },
+          {
+            "x": -33705.947932075185,
+            "y": 156788.24779868094
+          },
+          {
+            "x": -33275.878698946486,
+            "y": 156786.33106432421
+          },
+          {
+            "x": -32845.80935574518,
+            "y": 156784.4389436961
+          },
+          {
+            "x": -32415.739903892223,
+            "y": 156782.57143679165
+          },
+          {
+            "x": -31985.670344813167,
+            "y": 156780.72854361022
+          },
+          {
+            "x": -31555.600679927975,
+            "y": 156778.91026414817
+          },
+          {
+            "x": -31125.530910661513,
+            "y": 156777.1165984028
+          },
+          {
+            "x": -30695.461038434547,
+            "y": 156775.34754637256
+          },
+          {
+            "x": -30265.391064672735,
+            "y": 156773.60310805487
+          },
+          {
+            "x": -30272.21008989282,
+            "y": 155096.86514052507
+          },
+          {
+            "x": -30279.027671855973,
+            "y": 153420.13157136965
+          },
+          {
+            "x": -30285.84381057782,
+            "y": 151743.4024002367
+          },
+          {
+            "x": -30292.65850607475,
+            "y": 150066.6776267676
+          },
+          {
+            "x": -30299.471758362582,
+            "y": 148389.95725060586
+          },
+          {
+            "x": -30306.283567457747,
+            "y": 146713.2412713984
+          },
+          {
+            "x": -30313.093933375185,
+            "y": 145036.52968878185
+          },
+          {
+            "x": -30319.902856131925,
+            "y": 143359.82250240026
+          },
+          {
+            "x": -30326.710335742624,
+            "y": 141683.1197118893
+          },
+          {
+            "x": -30333.516372223574,
+            "y": 140006.42131688667
+          },
+          {
+            "x": -30340.320965590316,
+            "y": 138329.72731703147
+          },
+          {
+            "x": -30347.12411585805,
+            "y": 136653.03771195517
+          },
+          {
+            "x": -30353.925823042562,
+            "y": 134976.35250129525
+          },
+          {
+            "x": -30360.726087159135,
+            "y": 133299.67168468196
+          },
+          {
+            "x": -30367.524908222884,
+            "y": 131622.99526174777
+          },
+          {
+            "x": -30374.322286248964,
+            "y": 129946.32323212258
+          },
+          {
+            "x": -30805.940180359856,
+            "y": 129948.07099307608
+          },
+          {
+            "x": -31237.557973083898,
+            "y": 129949.8434146254
+          },
+          {
+            "x": -31669.1756629973,
+            "y": 129951.64049677299
+          },
+          {
+            "x": -32100.793248681573,
+            "y": 129953.46223951923
+          },
+          {
+            "x": -32532.410728714236,
+            "y": 129955.30864287056
+          },
+          {
+            "x": -32964.028101676115,
+            "y": 129957.17970682465
+          },
+          {
+            "x": -33395.64536614578,
+            "y": 129959.07543138943
+          },
+          {
+            "x": -33827.26252070244,
+            "y": 129960.99581656342
+          },
+          {
+            "x": -34258.879563925155,
+            "y": 129962.94086235166
+          },
+          {
+            "x": -34690.49649439646,
+            "y": 129964.91056875551
+          },
+          {
+            "x": -35122.11331069233,
+            "y": 129966.90493577793
+          },
+          {
+            "x": -35553.73001139431,
+            "y": 129968.92396342239
+          },
+          {
+            "x": -35985.3465950801,
+            "y": 129970.96765169095
+          },
+          {
+            "x": -36416.963060329756,
+            "y": 129973.03600058655
+          },
+          {
+            "x": -36848.579405721335,
+            "y": 129975.12901011218
+          },
+          {
+            "x": -37280.19562983826,
+            "y": 129977.24668027027
+          },
+          {
+            "x": -37711.81173125636,
+            "y": 129979.38901106593
+          },
+          {
+            "x": -38143.42770855671,
+            "y": 129981.55600249852
+          },
+          {
+            "x": -38575.043560317026,
+            "y": 129983.74765457326
+          },
+          {
+            "x": -39006.6592851168,
+            "y": 129985.96396729337
+          },
+          {
+            "x": -39438.27488153706,
+            "y": 129988.20494066122
+          },
+          {
+            "x": -39869.89034815723,
+            "y": 129990.47057468105
+          },
+          {
+            "x": -40301.50568355659,
+            "y": 129992.7608693546
+          },
+          {
+            "x": -40733.12088631281,
+            "y": 129995.07582468563
+          },
+          {
+            "x": -41164.73595500773,
+            "y": 129997.41544067788
+          },
+          {
+            "x": -41596.35088821809,
+            "y": 129999.77971733284
+          },
+          {
+            "x": -42027.96568452537,
+            "y": 130002.1686546548
+          },
+          {
+            "x": -42459.58034250612,
+            "y": 130004.58225264786
+          },
+          {
+            "x": -42891.19486074316,
+            "y": 130007.02051131536
+          },
+          {
+            "x": -43322.8092378146,
+            "y": 130009.48343065982
+          },
+          {
+            "x": -43754.423472300114,
+            "y": 130011.97101068405
+          },
+          {
+            "x": -44186.03756277799,
+            "y": 130014.48325139313
+          },
+          {
+            "x": -44617.65150782953,
+            "y": 130017.02015278963
+          },
+          {
+            "x": -45049.265306031375,
+            "y": 130019.58171487636
+          },
+          {
+            "x": -45480.87895596571,
+            "y": 130022.16793765897
+          },
+          {
+            "x": -45912.49245620869,
+            "y": 130024.77882113965
+          },
+          {
+            "x": -46344.10580534088,
+            "y": 130027.41436532128
+          },
+          {
+            "x": -46775.71900194512,
+            "y": 130030.07457020953
+          },
+          {
+            "x": -47207.33204459633,
+            "y": 130032.75943580574
+          },
+          {
+            "x": -47638.94493187705,
+            "y": 130035.46896211572
+          },
+          {
+            "x": -48070.5576623647,
+            "y": 130038.20314914326
+          },
+          {
+            "x": -48502.17023463979,
+            "y": 130040.96199689053
+          },
+          {
+            "x": -48933.78264727913,
+            "y": 130043.74550536106
+          },
+          {
+            "x": -49365.39489886459,
+            "y": 130046.55367456093
+          },
+          {
+            "x": -49797.00698797401,
+            "y": 130049.3865044922
+          },
+          {
+            "x": -50228.61891318938,
+            "y": 130052.24399516027
+          },
+          {
+            "x": -50660.23067308725,
+            "y": 130055.12614656745
+          },
+          {
+            "x": -51091.84226624895,
+            "y": 130058.03295871915
+          },
+          {
+            "x": -51523.45369125237,
+            "y": 130060.96443161878
+          },
+          {
+            "x": -51955.06494667721,
+            "y": 130063.92056527054
+          },
+          {
+            "x": -52386.676031101655,
+            "y": 130066.90135967861
+          },
+          {
+            "x": -52818.286943108964,
+            "y": 130069.90681484703
+          },
+          {
+            "x": -53249.89768127457,
+            "y": 130072.93693077948
+          },
+          {
+            "x": -53681.50824418066,
+            "y": 130075.99170748144
+          },
+          {
+            "x": -54113.118630403216,
+            "y": 130079.07114495536
+          },
+          {
+            "x": -54544.72883852296,
+            "y": 130082.1752432072
+          },
+          {
+            "x": -54976.33886712055,
+            "y": 130085.30400224
+          },
+          {
+            "x": -55407.94871477445,
+            "y": 130088.45742205885
+          },
+          {
+            "x": -55839.55838006537,
+            "y": 130091.63550266798
+          },
+          {
+            "x": -56271.167861570015,
+            "y": 130094.83824407171
+          },
+          {
+            "x": -56702.77715786997,
+            "y": 130098.06564627432
+          },
+          {
+            "x": -57134.38626754276,
+            "y": 130101.31770928124
+          },
+          {
+            "x": -57565.99518916973,
+            "y": 130104.59443309589
+          },
+          {
+            "x": -57997.60392132623,
+            "y": 130107.89581772248
+          },
+          {
+            "x": -57984.624680628476,
+            "y": 131784.54876394814
+          },
+          {
+            "x": -57971.64268458925,
+            "y": 133461.20608821267
+          },
+          {
+            "x": -57958.65793318022,
+            "y": 135137.8677908845
+          },
+          {
+            "x": -57945.67042637259,
+            "y": 136814.5338723298
+          },
+          {
+            "x": -57932.68016413569,
+            "y": 138491.20433291426
+          },
+          {
+            "x": -57919.68714644214,
+            "y": 140167.87917300107
+          },
+          {
+            "x": -57906.69137326051,
+            "y": 141844.55839295423
+          },
+          {
+            "x": -57893.69284456192,
+            "y": 143521.24199313315
+          },
+          {
+            "x": -57880.691560316474,
+            "y": 145197.92997390113
+          },
+          {
+            "x": -57867.6875204936,
+            "y": 146874.62233561356
+          },
+          {
+            "x": -57854.68072506447,
+            "y": 148551.31907863272
+          },
+          {
+            "x": -57841.67117399684,
+            "y": 150228.02020331263
+          },
+          {
+            "x": -57828.65886726199,
+            "y": 151904.7257100094
+          },
+          {
+            "x": -57815.64380482875,
+            "y": 153581.4355990757
+          },
+          {
+            "x": -57802.625986666244,
+            "y": 155258.14987086685
+          }
+        ]
+      },
+      "scene_group_id": "GF2_PMS1_E108.5_N40.8_20221217_L3B0007012364",
+      "scene_id": "GF2_PMS1_E108.5_N40.8_20221217_L3B0007012364",
+      "source_fingerprint": "f7b327b96f1c068c6d4d4a001ac7bffe665fec4d38ed9e45a13c7cfeba74184f",
+      "width": 41133
+    }
+  ],
+  "schema_version": 1,
+  "software_version": "0.1.0",
+  "source_storage": [
+    {
+      "image": {
+        "mount": "SOURCE FSTYPE OPTIONS\nG:\\    9p     rw,noatime,aname=drvfs;path=G:\\;uid=1000;gid=1000;symlinkroot=/mnt/,cache=0x5,access=client,msize=65536,trans=fd,rfd=6,wfd=6\n",
+        "path": "/mnt/g/GFICE_ORIGINAL/images/train/GF2_PMS1_E108.5_N40.8_20221217_L3B0007012364.tif"
+      },
+      "label": {
+        "mount": "SOURCE FSTYPE OPTIONS\nG:\\    9p     rw,noatime,aname=drvfs;path=G:\\;uid=1000;gid=1000;symlinkroot=/mnt/,cache=0x5,access=client,msize=65536,trans=fd,rfd=6,wfd=6\n",
+        "path": "/mnt/g/GFICE_ORIGINAL/labels/train/GF2_PMS1_E108.5_N40.8_20221217_L3B0007012364.png"
+      },
+      "scene_id": "GF2_PMS1_E108.5_N40.8_20221217_L3B0007012364"
+    }
+  ],
+  "execution_evidence": {
+    "scope": "one tiled GF-2 Image/Label pair, original source directly on G:, original train/val assignments ignored",
+    "git_base_commit": "be55a05069fd9fdada1b142d65f5f3a81f05d102",
+    "working_tree_dirty": true,
+    "sample_probe": {
+      "image": "/mnt/g/GFICE_ORIGINAL/images/train/GF2_PMS1_E108.5_N40.8_20221217_L3B0007012364.tif",
+      "shape": [
+        41133,
+        30418
+      ],
+      "bands": 4,
+      "block": [
+        256,
+        256
+      ],
+      "dtype": "UInt16",
+      "window": [
+        20224,
+        14848,
+        512,
+        512
+      ],
+      "sample_bytes": 2097152,
+      "sample_sha256": "fe6be72c6a0027df1a7b0b6348e34a31190f45e002749085672347f93156c74a",
+      "elapsed_seconds": 0.16386197300016647
+    },
+    "sample_probe_resource": {
+      "wall_seconds": 0.56,
+      "peak_rss_kib": 84080,
+      "exit_code": 0
+    },
+    "sqlite_checks": [
+      {
+        "path": "/home/f4o3/ResearchProjects/UHR-PreProcessor/.work/pressure/g-direct-tiled-20261001-d8b5c737/plan/state.sqlite",
+        "integrity_check": "ok",
+        "foreign_key_errors": [],
+        "run_status_counts": {
+          "COMPLETED": 2
+        },
+        "errors": 0,
+        "rows": {
+          "datasets": 1,
+          "scenes": 1,
+          "label_cache": 1,
+          "spatial_units": 80,
+          "candidates": 4720,
+          "split_assignment": 80,
+          "extraction_tasks": 4130,
+          "stages": 2,
+          "artifacts": 13
+        }
+      },
+      {
+        "path": "/home/f4o3/ResearchProjects/UHR-PreProcessor/.work/pressure/g-direct-tiled-20261001-d8b5c737/report/tasks-1024/work/state.sqlite",
+        "integrity_check": "ok",
+        "foreign_key_errors": [],
+        "run_status_counts": {
+          "COMPLETED": 6
+        },
+        "errors": 0,
+        "rows": {
+          "datasets": 1,
+          "scenes": 1,
+          "label_cache": 0,
+          "spatial_units": 0,
+          "candidates": 0,
+          "split_assignment": 0,
+          "extraction_tasks": 0,
+          "stages": 6,
+          "artifacts": 27
+        }
+      },
+      {
+        "path": "/home/f4o3/ResearchProjects/UHR-PreProcessor/.work/pressure/g-direct-tiled-20261001-d8b5c737/report/tasks-256/work/state.sqlite",
+        "integrity_check": "ok",
+        "foreign_key_errors": [],
+        "run_status_counts": {
+          "COMPLETED": 6
+        },
+        "errors": 0,
+        "rows": {
+          "datasets": 1,
+          "scenes": 1,
+          "label_cache": 0,
+          "spatial_units": 0,
+          "candidates": 0,
+          "split_assignment": 0,
+          "extraction_tasks": 0,
+          "stages": 6,
+          "artifacts": 27
+        }
+      },
+      {
+        "path": "/home/f4o3/ResearchProjects/UHR-PreProcessor/.work/pressure/g-direct-tiled-20261001-d8b5c737/report/tasks-64/work/state.sqlite",
+        "integrity_check": "ok",
+        "foreign_key_errors": [],
+        "run_status_counts": {
+          "COMPLETED": 6
+        },
+        "errors": 0,
+        "rows": {
+          "datasets": 1,
+          "scenes": 1,
+          "label_cache": 0,
+          "spatial_units": 0,
+          "candidates": 0,
+          "split_assignment": 0,
+          "extraction_tasks": 0,
+          "stages": 6,
+          "artifacts": 27
+        }
+      }
+    ],
+    "raw_otlp_messages": 20,
+    "temporary_datasets_remaining": 0,
+    "report_path": "/home/f4o3/ResearchProjects/UHR-PreProcessor/.work/pressure/g-direct-tiled-20261001-d8b5c737/report/pressure.json",
+    "configuration_toml": "# Engineering template using colors inventoried from two GF-2 scenes.\n# RGB names are neutral placeholders; replace classes/thresholds for business use.\n# Temporary inputs were cleared; select verified Image/Label pairs and adjust paths before reuse.\n[input]\nimages_dir = \"/home/f4o3/ResearchProjects/UHR-PreProcessor/.work/pressure/g-direct-tiled-20261001-d8b5c737/images\"\nlabels_dir = \"/home/f4o3/ResearchProjects/UHR-PreProcessor/.work/pressure/g-direct-tiled-20261001-d8b5c737/labels\"\n\n[classes]\nvalid_classes = [\"rgb_0_0_0\", \"rgb_0_0_255\", \"rgb_0_255_0\", \"rgb_0_255_255\", \"rgb_255_0_0\", \"rgb_255_0_255\", \"rgb_255_255_0\"]\nmapping = [\n  { id = 0, name = \"rgb_0_0_0\", rgb = [0, 0, 0] },\n  { id = 1, name = \"rgb_0_0_255\", rgb = [0, 0, 255] },\n  { id = 2, name = \"rgb_0_255_0\", rgb = [0, 255, 0] },\n  { id = 3, name = \"rgb_0_255_255\", rgb = [0, 255, 255] },\n  { id = 4, name = \"rgb_255_0_0\", rgb = [255, 0, 0] },\n  { id = 5, name = \"rgb_255_0_255\", rgb = [255, 0, 255] },\n  { id = 6, name = \"rgb_255_255_0\", rgb = [255, 255, 0] },\n]\n\n[patch]\nmin_valid_ratio = 0.0\n\n[spatial]\nplanning_crs = \"+proj=aeqd +lat_0=39.5 +lon_0=109 +datum=WGS84 +units=m +no_defs\"\n\n[split]\nseed = 7\nguard_distance = { value = 512.0, unit = \"meters\" }\n\n[image_filter]\nmax_nodata_ratio = 1.0\n\n[augmentation]\nmode = \"none\"\n\n[output]\nroot = \"/home/f4o3/ResearchProjects/UHR-PreProcessor/.work/pressure/g-direct-tiled-20261001-d8b5c737/unused-output\"\n\n[work]\nroot = \"/home/f4o3/ResearchProjects/UHR-PreProcessor/.work/pressure/g-direct-tiled-20261001-d8b5c737/plan\"\n\n[performance]\nworkers = 1\nmemory_budget = 256\ngdal_cache_mb = 32\nmanifest_buffer_mb = 8\nqueue_capacity = 2\n",
+    "cache_conditions": "No OS/GDAL cold-cache reset; fixed worker order 1,2,4. Throughput is observed process output throughput, not isolated speedup or physical device bandwidth.",
+    "remaining_acceptance": [
+      "striped input",
+      "37-scene full dataset",
+      "production class semantics and filtering thresholds",
+      "label content registration",
+      "full-plan extraction"
+    ]
+  }
+}

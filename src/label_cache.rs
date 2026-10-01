@@ -1,4 +1,4 @@
-//! Bounded RGB8 label canonicalization into class-index GeoTIFFs.
+//! Bounded RGB label canonicalization; any PNG alpha channel is ignored.
 
 use std::{collections::BTreeMap, fs, io::BufReader, path::Path};
 
@@ -38,6 +38,7 @@ pub fn prepare_labels(config: &LoadedConfig) -> Result<PreparedLabels, String> {
 }
 
 fn prepare_labels_inner(config: &LoadedConfig) -> Result<PreparedLabels, String> {
+    let _cache_guard = crate::budget::GdalCacheGuard::set(config.gdal_cache_bytes)?;
     let catalogue = discover(config)?;
     let directory = config.work_root.join("labels");
     fs::create_dir_all(&directory)
@@ -204,11 +205,11 @@ fn write_label(
     }
     if info.width != scene.width
         || info.height != scene.height
-        || info.color_type != ColorType::Rgb
+        || !matches!(info.color_type, ColorType::Rgb | ColorType::Rgba)
         || info.bit_depth != BitDepth::Eight
     {
         return Err(format!(
-            "label {} changed or is not RGB8",
+            "label {} changed or is not RGB8/RGBA8",
             scene.label.path.display()
         ));
     }
@@ -290,6 +291,11 @@ where
         return decode_interlaced::<T>(reader, output, scene, mapping);
     }
     let width = scene.width as usize;
+    let channels = if reader.info().color_type == ColorType::Rgba {
+        4
+    } else {
+        3
+    };
     let mut rows = Vec::with_capacity(width * 128);
     let mut unknown = BTreeMap::<[u8; 3], u64>::new();
     for y in 0..scene.height as usize {
@@ -297,10 +303,10 @@ where
             .next_row()
             .map_err(|e| format!("decode PNG row {y}: {e}"))?
             .ok_or_else(|| format!("PNG ended before row {y}: {}", scene.label.path.display()))?;
-        if row.data().len() != width * 3 {
+        if row.data().len() != width * channels {
             return Err(format!("PNG row {y} has unexpected size"));
         }
-        for pixel in row.data().as_chunks::<3>().0 {
+        for pixel in row.data().chunks_exact(channels) {
             let rgb = [pixel[0], pixel[1], pixel[2]];
             let id = match mapping.get(&rgb) {
                 Some(id) => *id,
@@ -370,6 +376,11 @@ where
     ];
     let width = scene.width as usize;
     let height = scene.height as usize;
+    let channels = if reader.info().color_type == ColorType::Rgba {
+        4
+    } else {
+        3
+    };
     let mut unknown = BTreeMap::<[u8; 3], u64>::new();
     for (x_start, x_step, y_start, y_step) in PASSES {
         if width <= x_start || height <= y_start {
@@ -381,7 +392,7 @@ where
                 .next_interlaced_row()
                 .map_err(|e| format!("decode interlaced PNG: {e}"))?
                 .ok_or_else(|| format!("interlaced PNG ended before row {y}"))?;
-            if row.data().len() != pass_width * 3 {
+            if row.data().len() != pass_width * channels {
                 return Err(format!("interlaced PNG row {y} has unexpected size"));
             }
             let mut band = output
@@ -390,7 +401,7 @@ where
             let mut buffer = band
                 .read_as::<T>((0, y as isize), (width, 1), (width, 1), None)
                 .map_err(|e| format!("read interlaced cache row {y}: {e}"))?;
-            for (i, pixel) in row.data().as_chunks::<3>().0.iter().enumerate() {
+            for (i, pixel) in row.data().chunks_exact(channels).enumerate() {
                 let rgb = [pixel[0], pixel[1], pixel[2]];
                 let id = match mapping.get(&rgb) {
                     Some(id) => *id,
