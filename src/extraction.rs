@@ -1,4 +1,4 @@
-//! Serial, window-only extraction from a verified immutable plan.
+//! Window-only extraction from a verified immutable plan, with worker-local handles.
 
 use std::{
     collections::BTreeMap,
@@ -16,6 +16,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use crate::{
+    budget::{ExtractionBudget, GdalCacheGuard},
     config::{LoadedConfig, source_fingerprint},
     discovery::{SceneMetadata, discover},
     label_cache::verified_cache_path,
@@ -119,6 +120,20 @@ fn extract_inner(config: &LoadedConfig) -> Result<ExtractionSummary, String> {
             config.output_root.display()
         ));
     }
+    let budget = crate::logging::stage("extraction-budget", "EXTRACTION_BUDGET_FAILED", || {
+        ExtractionBudget::new(config, &catalogue.scenes, &plan)
+    })?;
+    tracing::info!(
+        memory_budget_bytes = config.memory_budget_bytes,
+        reserved_bytes = budget.reserved,
+        inflight_capacity_bytes = budget.capacity,
+        gdal_cache_bytes = config.gdal_cache_bytes,
+        manifest_buffer_bytes = config.manifest_buffer_bytes,
+        manifest_rows = budget.manifest_rows,
+        queue_capacity = config.queue_capacity,
+        "extraction budget admitted"
+    );
+    let _cache_guard = GdalCacheGuard::set(config.gdal_cache_bytes)?;
     let parent = config
         .output_root
         .parent()
@@ -137,7 +152,14 @@ fn extract_inner(config: &LoadedConfig) -> Result<ExtractionSummary, String> {
         ));
     }
     fs::create_dir(&temporary).map_err(|e| format!("create temporary output: {e}"))?;
-    let result = extract_into(config, &plan, &catalogue.scenes, &plan_path, &temporary);
+    let result = extract_into(
+        config,
+        &plan,
+        &catalogue.scenes,
+        &plan_path,
+        &temporary,
+        &budget,
+    );
     match result {
         Ok(summary) => {
             if config.output_root.exists() {
@@ -167,6 +189,7 @@ fn extract_into(
     scenes: &[SceneMetadata],
     plan_path: &Path,
     root: &Path,
+    budget: &ExtractionBudget,
 ) -> Result<ExtractionSummary, String> {
     let metadata = root.join("metadata");
     fs::create_dir(&metadata).map_err(|e| format!("create metadata directory: {e}"))?;
@@ -176,7 +199,11 @@ fn extract_into(
                 .map_err(|e| format!("create {split}/{kind}: {e}"))?;
         }
     }
-    let mut manifest = ManifestWriter::create(&metadata.join("manifest.parquet"))?;
+    let mut manifest = ManifestWriter::create(
+        &metadata.join("manifest.parquet"),
+        config.manifest_buffer_bytes,
+        budget.manifest_rows,
+    )?;
     let mut summary = ExtractionSummary {
         schema_version: 1,
         config_hash: config.config_hash.clone(),
@@ -205,70 +232,27 @@ fn extract_into(
         return Err("duplicate spatial unit assignment in plan".into());
     }
     let file = fs::File::open(plan_path).map_err(|e| format!("open plan: {e}"))?;
-    let mut current_id = String::new();
-    let mut image: Option<Dataset> = None;
-    let mut label: Option<Dataset> = None;
-    let mut previous_key: Option<(String, u32, u32)> = None;
     let mut seen = 0u64;
-    for line in BufReader::new(file).lines() {
-        let line = line.map_err(|e| format!("read plan: {e}"))?;
-        let task: ExtractionTask =
-            serde_json::from_str(&line).map_err(|e| format!("parse plan task: {e}"))?;
-        crate::logging::context(
-            tracing::error_span!("patch", scene_id = %task.scene_id, patch_id = %task.patch_id),
-            "EXTRACTION_PATCH_FAILED",
-            || {
-                let key = (task.scene_id.clone(), task.pixel_y, task.pixel_x);
-                if previous_key
-                    .as_ref()
-                    .is_some_and(|previous| previous >= &key)
-                {
-                    return Err("plan tasks are not strictly sorted".into());
-                }
-                previous_key = Some(key);
+    tracing::info!(workers = config.workers, "extraction worker pool started");
+    crate::scheduler::execute(
+        BufReader::new(file),
+        crate::scheduler::ScheduleLimits {
+            workers: config.workers,
+            queue_capacity: config.queue_capacity,
+            capacity_bytes: budget.capacity,
+            line_limit: budget.line_limit,
+        },
+        |task| budget.weight(task),
+        |_| WorkerState::new(),
+        |worker, tasks| process_chunk(worker, config, &scene_lookup, &assignments, root, tasks),
+        |results| {
+            for PatchResult { task, row, ratio } in results {
                 seen += 1;
-                let scene = scene_lookup
-                    .get(task.scene_id.as_str())
-                    .ok_or_else(|| format!("plan references unknown scene: {}", task.scene_id))?;
-                if assignments.get(task.spatial_unit_id.as_str()) != Some(&task.split) {
-                    return Err(format!(
-                        "plan task split differs from spatial unit assignment: {}",
-                        task.patch_id
-                    ));
-                }
-                if task.scene_id != current_id {
-                    image = Some(
-                        Dataset::open(&scene.image.path)
-                            .map_err(|e| format!("open source image {}: {e}", scene.scene_id))?,
-                    );
-                    let cache_path = verified_cache_path(config, scene)?;
-                    label =
-                        Some(Dataset::open(&cache_path).map_err(|e| {
-                            format!("open label cache {}: {e}", cache_path.display())
-                        })?);
-                    current_id.clone_from(&task.scene_id);
-                }
-                validate_task(config, scene, &task)?;
-                let image = image.as_ref().expect("image opened for scene");
-                let label = label.as_ref().expect("label opened for scene");
-                let ratio = image_nodata_ratio(image, &task)?;
-                let mut row = ManifestRow::from_task(&task, scene, &config.config_hash, ratio);
-                if ratio > config.max_nodata_ratio {
-                    row.status = "REJECTED".into();
-                    row.rejection_reason = Some("REJECTED_IMAGE_NODATA".into());
+                if row.status == "REJECTED" {
                     summary.rejected_nodata_count += 1;
                 } else {
-                    let image_path = root.join(&task.output_image_path);
-                    let label_path = root.join(&task.output_label_path);
-                    write_patch_pair(image, label, scene, &task, &image_path, &label_path)?;
-                    row.image_path = Some(task.output_image_path.clone());
-                    row.label_path = Some(task.output_label_path.clone());
                     summary.completed_count += 1;
-                    let index = match task.split {
-                        Split::Train => 0,
-                        Split::Val => 1,
-                        Split::Test => 2,
-                    };
+                    let index = task.split.index();
                     summary.split_counts[index] += 1;
                     split_stats[index].add(&task, ratio);
                     for (dst, src) in summary
@@ -279,27 +263,20 @@ fn extract_into(
                         *dst += src;
                     }
                 }
-                let row_status = if ratio > config.max_nodata_ratio {
-                    "REJECTED"
-                } else {
-                    "COMPLETED"
-                };
                 manifest.push(row)?;
-
-                tracing::debug!(status = %row_status, "patch processed");
-                Ok(())
-            },
-        )?;
-        if seen.is_multiple_of(1024) {
-            tracing::info!(
-                processed = seen,
-                completed = summary.completed_count,
-                rejected_nodata = summary.rejected_nodata_count,
-                total = plan.task_count,
-                "extraction progress"
-            );
-        }
-    }
+                if seen.is_multiple_of(1024) {
+                    tracing::info!(
+                        processed = seen,
+                        completed = summary.completed_count,
+                        rejected_nodata = summary.rejected_nodata_count,
+                        total = plan.task_count,
+                        "extraction progress"
+                    );
+                }
+            }
+            Ok(())
+        },
+    )?;
     if seen != plan.task_count
         || summary.completed_count + summary.rejected_nodata_count != plan.task_count
     {
@@ -391,13 +368,122 @@ fn extract_into(
         &metadata.join("run.json"),
         &serde_json::json!({
             "schema_version": 1,
-            "mode": "serial",
+            "mode": if config.workers == 1 { "serial" } else { "parallel" },
+            "workers": config.workers,
+            "memory_budget_bytes": config.memory_budget_bytes,
+            "gdal_cache_bytes": config.gdal_cache_bytes,
+            "manifest_buffer_bytes": config.manifest_buffer_bytes,
+            "queue_capacity": config.queue_capacity,
             "software_version": env!("CARGO_PKG_VERSION"),
             "config_hash": config.config_hash,
             "plan_sha256": plan.plan_sha256,
         }),
     )?;
     Ok(summary)
+}
+
+struct WorkerState {
+    scene_id: String,
+    image: Option<Dataset>,
+    label: Option<Dataset>,
+}
+
+impl WorkerState {
+    fn new() -> Result<Self, String> {
+        // Only the current dedicated worker thread is affected. No Dataset is
+        // created on, or shared with, the scheduler/collector thread.
+        gdal::config::set_thread_local_config_option("GDAL_NUM_THREADS", "1")
+            .map_err(|e| format!("set worker GDAL threads: {e}"))?;
+        Ok(Self {
+            scene_id: String::new(),
+            image: None,
+            label: None,
+        })
+    }
+}
+
+struct PatchResult {
+    task: ExtractionTask,
+    row: ManifestRow,
+    ratio: f64,
+}
+
+fn process_chunk(
+    worker: &mut WorkerState,
+    config: &LoadedConfig,
+    scenes: &BTreeMap<&str, &SceneMetadata>,
+    assignments: &BTreeMap<&str, Split>,
+    root: &Path,
+    tasks: Vec<ExtractionTask>,
+) -> Result<Vec<PatchResult>, String> {
+    let scene_id = tasks
+        .first()
+        .ok_or("empty extraction chunk")?
+        .scene_id
+        .clone();
+    crate::logging::context(
+        tracing::error_span!("scene", scene_id = %scene_id),
+        "EXTRACTION_SCENE_FAILED",
+        || {
+            let scene = scenes
+                .get(scene_id.as_str())
+                .ok_or_else(|| format!("plan references unknown scene: {scene_id}"))?;
+            if scene_id != worker.scene_id {
+                let cache_path = verified_cache_path(config, scene)?;
+                worker.image = Some(
+                    Dataset::open(&scene.image.path)
+                        .map_err(|e| format!("open source image {scene_id}: {e}"))?,
+                );
+                worker.label = Some(
+                    Dataset::open(&cache_path)
+                        .map_err(|e| format!("open label cache {}: {e}", cache_path.display()))?,
+                );
+                worker.scene_id.clone_from(&scene_id);
+                tracing::debug!("worker source handles opened");
+            }
+            let image = worker.image.as_ref().expect("worker image opened");
+            let label = worker.label.as_ref().expect("worker label opened");
+            let mut results = Vec::with_capacity(tasks.len());
+            for task in tasks {
+                let row = crate::logging::context(
+                    tracing::error_span!("patch", patch_id = %task.patch_id),
+                    "EXTRACTION_PATCH_FAILED",
+                    || {
+                        validate_task(config, scene, &task)?;
+                        if assignments.get(task.spatial_unit_id.as_str()) != Some(&task.split) {
+                            return Err(format!(
+                                "plan task split differs from spatial unit assignment: {}",
+                                task.patch_id
+                            ));
+                        }
+                        let ratio = image_nodata_ratio(image, &task)?;
+                        let mut row =
+                            ManifestRow::from_task(&task, scene, &config.config_hash, ratio);
+                        if ratio > config.max_nodata_ratio {
+                            row.status = "REJECTED".into();
+                            row.rejection_reason = Some("REJECTED_IMAGE_NODATA".into());
+                        } else {
+                            write_patch_pair(
+                                image,
+                                label,
+                                scene,
+                                &task,
+                                &root.join(&task.output_image_path),
+                                &root.join(&task.output_label_path),
+                            )?;
+                            row.image_path = Some(task.output_image_path.clone());
+                            row.label_path = Some(task.output_label_path.clone());
+                        }
+                        tracing::debug!(status = %row.status, "patch processed");
+                        Ok(row)
+                    },
+                )?;
+                let ratio = row.image_nodata_ratio;
+                results.push(PatchResult { task, row, ratio });
+            }
+            Ok(results)
+        },
+    )
 }
 
 fn validate_task(
@@ -597,7 +683,7 @@ fn write_typed<T: GdalType + Copy>(
     task: &ExtractionTask,
     path: &Path,
 ) -> Result<(), String> {
-    let options = RasterCreationOptions::from_iter(["COMPRESS=DEFLATE"]);
+    let options = RasterCreationOptions::from_iter(["COMPRESS=DEFLATE", "NUM_THREADS=1"]);
     let driver =
         DriverManager::get_driver_by_name("GTiff").map_err(|e| format!("GTiff driver: {e}"))?;
     let mut output = driver

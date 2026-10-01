@@ -5,15 +5,19 @@ use std::{fs, path::Path, sync::Arc};
 use arrow_array::{
     ArrayRef, BooleanArray, Float64Array, RecordBatch, StringArray, UInt32Array, UInt64Array,
 };
-use parquet::arrow::ArrowWriter;
+use parquet::{
+    arrow::ArrowWriter,
+    file::properties::{EnabledStatistics, WriterProperties},
+};
 
 use crate::{discovery::SceneMetadata, split_plan::ExtractionTask};
-
-const BATCH_ROWS: usize = 1024;
 
 pub struct ManifestWriter {
     writer: Option<ArrowWriter<fs::File>>,
     rows: Vec<ManifestRow>,
+    row_limit: usize,
+    memory_limit: usize,
+    row_memory: usize,
 }
 
 pub struct ManifestRow {
@@ -52,6 +56,40 @@ pub struct ManifestRow {
 }
 
 impl ManifestRow {
+    fn memory_size(&self) -> usize {
+        let strings = [
+            &self.patch_id,
+            &self.scene_id,
+            &self.scene_group_id,
+            &self.spatial_unit_id,
+            &self.split,
+            &self.crs,
+            &self.class_histogram,
+            &self.source_image_path,
+            &self.source_label_path,
+            &self.config_hash,
+            &self.source_fingerprint,
+            &self.status,
+        ];
+        let optional = [
+            &self.image_path,
+            &self.label_path,
+            &self.parent_patch_id,
+            &self.parent_patch_ids,
+            &self.augmentation_type,
+            &self.augmentation_params,
+            &self.augmentation_source_footprint,
+            &self.rejection_reason,
+        ];
+        std::mem::size_of::<Self>()
+            + strings.iter().map(|s| s.capacity()).sum::<usize>()
+            + optional
+                .iter()
+                .filter_map(|s| s.as_ref())
+                .map(|s| s.capacity())
+                .sum::<usize>()
+    }
+
     pub fn from_task(
         task: &ExtractionTask,
         scene: &SceneMetadata,
@@ -101,21 +139,43 @@ impl ManifestRow {
 }
 
 impl ManifestWriter {
-    pub fn create(path: &Path) -> Result<Self, String> {
+    pub fn create(path: &Path, memory_limit: usize, row_limit: usize) -> Result<Self, String> {
+        if memory_limit == 0 || row_limit == 0 {
+            return Err("Manifest limits must be positive".into());
+        }
         let file = fs::File::create(path)
             .map_err(|e| format!("create manifest {}: {e}", path.display()))?;
         let schema = schema()?;
-        let writer = ArrowWriter::try_new(file, schema, None)
+        let properties = WriterProperties::builder()
+            .set_max_row_group_row_count(Some(row_limit))
+            .set_write_batch_size(row_limit)
+            .set_dictionary_enabled(false)
+            .set_statistics_enabled(EnabledStatistics::None)
+            .build();
+        let writer = ArrowWriter::try_new(file, schema, Some(properties))
             .map_err(|e| format!("create Parquet writer: {e}"))?;
         Ok(Self {
             writer: Some(writer),
-            rows: Vec::with_capacity(BATCH_ROWS),
+            rows: Vec::with_capacity(row_limit),
+            row_limit,
+            memory_limit,
+            row_memory: 0,
         })
     }
 
     pub fn push(&mut self, row: ManifestRow) -> Result<(), String> {
+        self.row_memory = self
+            .row_memory
+            .checked_add(row.memory_size())
+            .ok_or("Manifest row size overflow")?;
+        if self.row_memory > self.memory_limit / 8 {
+            return Err(
+                "Manifest rows exceed reserved memory; increase performance.manifest_buffer_mb"
+                    .into(),
+            );
+        }
         self.rows.push(row);
-        if self.rows.len() >= BATCH_ROWS {
+        if self.rows.len() >= self.row_limit {
             self.flush()?;
         }
         Ok(())
@@ -126,12 +186,25 @@ impl ManifestWriter {
             return Ok(());
         }
         let batch = sample_batch(&self.rows).map_err(|e| format!("manifest batch: {e}"))?;
-        self.writer
-            .as_mut()
-            .ok_or("manifest already closed")?
+        if self
+            .row_memory
+            .checked_add(batch.get_array_memory_size())
+            .is_none_or(|bytes| bytes > self.memory_limit / 2)
+        {
+            return Err("Arrow conversion exceeds Manifest buffer reservation".into());
+        }
+        let writer = self.writer.as_mut().ok_or("manifest already closed")?;
+        writer
             .write(&batch)
             .map_err(|e| format!("write manifest batch: {e}"))?;
+        if writer.memory_size() > self.memory_limit / 2 {
+            return Err("Parquet encoder exceeds Manifest buffer reservation".into());
+        }
+        writer
+            .flush()
+            .map_err(|e| format!("flush Parquet row group: {e}"))?;
         self.rows.clear();
+        self.row_memory = 0;
         Ok(())
     }
 

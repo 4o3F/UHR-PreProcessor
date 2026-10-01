@@ -1,4 +1,4 @@
-//! Typed Phase 1 configuration. Only implemented modes are accepted.
+//! Typed configuration. Execution settings do not affect dataset content identity.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -25,6 +25,8 @@ struct RawConfig {
     output: Output,
     #[serde(default)]
     work: Work,
+    #[serde(default)]
+    performance: Performance,
 }
 
 #[derive(Debug, Deserialize)]
@@ -181,8 +183,57 @@ fn default_work_root() -> PathBuf {
     PathBuf::from(".work")
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Performance {
+    #[serde(default = "default_workers")]
+    workers: usize,
+    #[serde(default = "default_memory_budget")]
+    memory_budget: usize,
+    #[serde(default = "default_gdal_cache")]
+    gdal_cache_mb: usize,
+    #[serde(default = "default_manifest_buffer")]
+    manifest_buffer_mb: usize,
+    #[serde(default = "default_queue_capacity")]
+    queue_capacity: usize,
+}
+
+fn default_memory_budget() -> usize {
+    1024
+}
+fn default_gdal_cache() -> usize {
+    64
+}
+fn default_manifest_buffer() -> usize {
+    16
+}
+fn default_queue_capacity() -> usize {
+    2
+}
+
+fn default_workers() -> usize {
+    1
+}
+
+impl Default for Performance {
+    fn default() -> Self {
+        Self {
+            workers: default_workers(),
+            memory_budget: default_memory_budget(),
+            gdal_cache_mb: default_gdal_cache(),
+            manifest_buffer_mb: default_manifest_buffer(),
+            queue_capacity: default_queue_capacity(),
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct LoadedConfig {
+    pub workers: usize,
+    pub memory_budget_bytes: usize,
+    pub gdal_cache_bytes: usize,
+    pub manifest_buffer_bytes: usize,
+    pub queue_capacity: usize,
     pub images_dir: PathBuf,
     pub labels_dir: PathBuf,
     pub output_root: PathBuf,
@@ -257,6 +308,32 @@ impl LoadedConfig {
     }
 
     fn from_raw(mut raw: RawConfig, base: &Path) -> Result<Self, String> {
+        if !(1..=256).contains(&raw.performance.workers) {
+            return Err("performance.workers must be in [1, 256]".into());
+        }
+        if !(1..=64).contains(&raw.performance.queue_capacity) {
+            return Err("performance.queue_capacity must be in [1, 64]".into());
+        }
+        let mib = |name: &str, value: usize| {
+            value
+                .checked_mul(1024 * 1024)
+                .filter(|bytes| *bytes > 0 && *bytes <= i64::MAX as usize)
+                .ok_or_else(|| {
+                    format!("performance.{name} must be positive MiB without byte overflow")
+                })
+        };
+        let memory_budget_bytes = mib("memory_budget", raw.performance.memory_budget)?;
+        let gdal_cache_bytes = mib("gdal_cache_mb", raw.performance.gdal_cache_mb)?;
+        let manifest_buffer_bytes = mib("manifest_buffer_mb", raw.performance.manifest_buffer_mb)?;
+        if gdal_cache_bytes
+            .checked_add(manifest_buffer_bytes)
+            .is_none_or(|fixed| fixed >= memory_budget_bytes)
+        {
+            return Err(
+                "performance.memory_budget must exceed GDAL cache and Manifest buffer reservations"
+                    .into(),
+            );
+        }
         if raw.classes.mapping.is_empty() {
             return Err("classes.mapping must not be empty".into());
         }
@@ -393,6 +470,11 @@ impl LoadedConfig {
         let bytes = serde_json::to_vec(&policy).map_err(|e| format!("serialize policy: {e}"))?;
         let config_hash = format!("{:x}", Sha256::digest(bytes));
         Ok(Self {
+            workers: raw.performance.workers,
+            memory_budget_bytes,
+            gdal_cache_bytes,
+            manifest_buffer_bytes,
+            queue_capacity: raw.performance.queue_capacity,
             images_dir,
             labels_dir,
             output_root,
@@ -638,6 +720,67 @@ root = "out"
         let zero = fixture.parse(&valid().replace("0.25", "0.0")).unwrap();
         let negative_zero = fixture.parse(&valid().replace("0.25", "-0.0")).unwrap();
         assert_eq!(zero.config_hash, negative_zero.config_hash);
+    }
+
+    #[test]
+    fn worker_settings_are_validated_but_do_not_change_content_identity() {
+        let fixture = Fixture::new();
+        let baseline = fixture.parse(&valid()).unwrap();
+        assert_eq!(baseline.workers, 1);
+        for workers in [1, 2, 4, 256] {
+            let parallel = fixture
+                .parse(&format!(
+                    "{}\n[performance]\nworkers = {workers}\n",
+                    valid()
+                ))
+                .unwrap();
+            assert_eq!(parallel.workers, workers);
+            assert_eq!(baseline.config_hash, parallel.config_hash);
+        }
+        for settings in [
+            "workers = 0",
+            "workers = -1",
+            "workers = 257",
+            "workers = 1\nunknown = 1",
+        ] {
+            assert!(
+                fixture
+                    .parse(&format!("{}\n[performance]\n{settings}\n", valid()))
+                    .is_err()
+            );
+        }
+    }
+
+    #[test]
+    fn byte_budget_and_queue_settings_are_validated_and_excluded_from_hash() {
+        let fixture = Fixture::new();
+        let baseline = fixture.parse(&valid()).unwrap();
+        assert_eq!(baseline.memory_budget_bytes, 1024 * 1024 * 1024);
+        for settings in [
+            "memory_budget = 128\ngdal_cache_mb = 8\nmanifest_buffer_mb = 4\nqueue_capacity = 1",
+            "memory_budget = 2048\nqueue_capacity = 64",
+        ] {
+            let changed = fixture
+                .parse(&format!("{}\n[performance]\n{settings}\n", valid()))
+                .unwrap();
+            assert_eq!(changed.config_hash, baseline.config_hash);
+        }
+        for settings in [
+            "memory_budget = 0",
+            "gdal_cache_mb = 0",
+            "manifest_buffer_mb = 0",
+            "queue_capacity = 0",
+            "queue_capacity = 65",
+            "memory_budget = 16",
+            "memory_budget = 9223372036854775807",
+            "memory_budget = -1",
+        ] {
+            assert!(
+                fixture
+                    .parse(&format!("{}\n[performance]\n{settings}\n", valid()))
+                    .is_err()
+            );
+        }
     }
 
     #[test]

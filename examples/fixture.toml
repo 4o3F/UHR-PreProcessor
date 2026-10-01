@@ -31,3 +31,11 @@ root = "../dataset"
 
 [work]
 root = "../.work"
+
+[performance]
+workers = 1
+# All memory values below are MiB. Execution settings do not enter config_hash.
+memory_budget = 1024
+gdal_cache_mb = 64
+manifest_buffer_mb = 16
+queue_capacity = 2

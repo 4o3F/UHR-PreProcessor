@@ -101,6 +101,23 @@ root = "output"
             .write_image_data(data)
             .unwrap();
     }
+
+    fn configure_small_patches(&self) -> String {
+        let path = self.0.join("config.toml");
+        let policy = fs::read_to_string(&path)
+            .unwrap()
+            .replace(
+                "[patch]\nmin_valid_ratio = 0.2",
+                "[patch]\nwidth = 8\nheight = 8\nstride_x = 8\nstride_y = 8\nmin_valid_ratio = 0.5",
+            )
+            .replace(
+                "[spatial]\n",
+                "[spatial]\nunit_width = 32\nunit_height = 32\n",
+            )
+            .replace("value = 10.0", "value = 0.0");
+        fs::write(path, &policy).unwrap();
+        policy
+    }
 }
 
 impl Drop for Fixture {
@@ -1333,4 +1350,351 @@ fn overlapping_scenes_are_one_assignment_group() {
     let failed = fixture.run("plan");
     assert!(!failed.status.success());
     assert!(String::from_utf8_lossy(&failed.stderr).contains("three spatial assignment groups"));
+}
+
+#[test]
+fn parallel_workers_reuse_handles_and_deliver_identical_multiscene_datasets() {
+    use gdal::raster::{Buffer, RasterCreationOptions};
+    use std::collections::BTreeMap;
+
+    fn files(
+        root: &std::path::Path,
+        path: &std::path::Path,
+        result: &mut BTreeMap<PathBuf, Vec<u8>>,
+    ) {
+        for entry in fs::read_dir(path).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                files(root, &path, result);
+            } else if path.file_name().unwrap() != "run.json" {
+                result.insert(
+                    path.strip_prefix(root).unwrap().to_owned(),
+                    fs::read(path).unwrap(),
+                );
+            }
+        }
+    }
+
+    let fixture = Fixture::with_size(64);
+    fixture.write_label_with_size(64, &[255, 0, 0].repeat(64 * 64));
+    fs::copy(
+        fixture.0.join("labels/scene.png"),
+        fixture.0.join("labels/second.png"),
+    )
+    .unwrap();
+    let policy = fixture.configure_small_patches();
+    for (scene_index, name) in ["scene", "second"].iter().enumerate() {
+        let options = if scene_index == 0 {
+            RasterCreationOptions::from_iter(["TILED=NO"])
+        } else {
+            RasterCreationOptions::from_iter(["TILED=YES", "BLOCKXSIZE=16", "BLOCKYSIZE=16"])
+        };
+        let mut image = DriverManager::get_driver_by_name("GTiff")
+            .unwrap()
+            .create_with_band_type_with_options::<u16, _>(
+                fixture.0.join(format!("images/{name}.tif")),
+                64,
+                64,
+                3,
+                &options,
+            )
+            .unwrap();
+        image
+            .set_geo_transform(&[
+                500_000.0 + scene_index as f64 * 256.0,
+                1.0,
+                0.125,
+                1_000_000.0,
+                0.25,
+                -1.0,
+            ])
+            .unwrap();
+        image
+            .set_spatial_ref(&SpatialRef::from_epsg(32633).unwrap())
+            .unwrap();
+        for band_index in 1..=3 {
+            let mut pixels: Vec<_> = (0..64 * 64)
+                .map(|i| (i + band_index * 1000 + scene_index * 5000) as u16)
+                .collect();
+            if scene_index == 0 && band_index == 1 {
+                for y in 0..8 {
+                    for x in 0..8 {
+                        pixels[y * 64 + x] = 0;
+                    }
+                }
+            }
+            let mut band = image.rasterband(band_index).unwrap();
+            band.set_no_data_value(Some(0.0)).unwrap();
+            band.write((0, 0), (64, 64), &mut Buffer::new((64, 64), pixels))
+                .unwrap();
+        }
+    }
+    assert!(fixture.run("scan").status.success());
+    let planned = fixture.run("plan");
+    assert!(
+        planned.status.success(),
+        "{}",
+        String::from_utf8_lossy(&planned.stderr)
+    );
+    let original_plan = fs::read(fixture.0.join(".work/extraction_plan.jsonl")).unwrap();
+    let mut baseline = None;
+    for workers in [1, 2, 4] {
+        fs::write(
+            fixture.0.join("config.toml"),
+            format!("{policy}\n[performance]\nworkers = {workers}\n"),
+        )
+        .unwrap();
+        let output = fixture.run_with_log("extract", Some("debug"));
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(output.stdout.is_empty());
+        let logs = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(
+            logs.matches("worker source handles opened").count(),
+            workers * 2
+        );
+        for id in 0..workers {
+            assert!(logs.contains(&format!("worker{{worker_id={id}}}")));
+        }
+        for line in logs.lines().filter(|line| line.contains("patch processed")) {
+            assert!(line.contains("run_id="));
+            assert!(line.contains("stage=\"extract\""));
+            assert!(line.contains("scene_id="));
+            assert!(line.contains("patch_id="));
+        }
+        let validation = fixture.run("validate");
+        assert!(
+            validation.status.success(),
+            "{}",
+            String::from_utf8_lossy(&validation.stderr)
+        );
+        let root = fixture.0.join("output");
+        let run: Value =
+            serde_json::from_slice(&fs::read(root.join("metadata/run.json")).unwrap()).unwrap();
+        assert_eq!(run["workers"], workers);
+        assert_eq!(
+            run["mode"],
+            if workers == 1 { "serial" } else { "parallel" }
+        );
+        assert!(run.get("elapsed_ms").is_none());
+        let stats: Value =
+            serde_json::from_slice(&fs::read(root.join("metadata/stats.json")).unwrap()).unwrap();
+        assert_eq!(stats["rejected_nodata_count"], 1);
+        let mut dataset = BTreeMap::new();
+        files(&root, &root, &mut dataset);
+        if let Some(baseline) = &baseline {
+            assert_eq!(&dataset, baseline);
+        } else {
+            baseline = Some(dataset);
+        }
+        assert_eq!(
+            fs::read(fixture.0.join(".work/extraction_plan.jsonl")).unwrap(),
+            original_plan
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[test]
+fn parallel_worker_error_preserves_context_and_removes_temporary_dataset() {
+    use sha2::{Digest, Sha256};
+    let fixture = Fixture::with_size(64);
+    fixture.write_label_with_size(64, &[255, 0, 0].repeat(64 * 64));
+    let policy = fixture.configure_small_patches();
+    fs::write(
+        fixture.0.join("config.toml"),
+        format!("{policy}\n[performance]\nworkers = 4\n"),
+    )
+    .unwrap();
+    assert!(fixture.run("scan").status.success());
+    assert!(fixture.run("plan").status.success());
+    let path = fixture.0.join(".work/extraction_plan.jsonl");
+    let original = fs::read_to_string(&path).unwrap();
+    let mut lines = original.lines();
+    let mut task: Value = serde_json::from_str(lines.next().unwrap()).unwrap();
+    let patch_id = task["patch_id"].as_str().unwrap().to_owned();
+    task["output_image_path"] = "../escape.tif".into();
+    let plan = format!("{task}\n{}\n", lines.collect::<Vec<_>>().join("\n"));
+    fs::write(&path, &plan).unwrap();
+    let summary_path = fixture.0.join(".work/plan.json");
+    let mut summary: Value = serde_json::from_slice(&fs::read(&summary_path).unwrap()).unwrap();
+    summary["plan_sha256"] = format!("{:x}", Sha256::digest(plan.as_bytes())).into();
+    fs::write(summary_path, serde_json::to_vec(&summary).unwrap()).unwrap();
+    let output = fixture.run_with_log("extract", Some("error"));
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    let logs = String::from_utf8_lossy(&output.stderr);
+    assert!(logs.contains("EXTRACTION_PATCH_FAILED"));
+    assert!(logs.contains(&format!("patch_id={patch_id}")));
+    assert!(logs.contains("worker{worker_id=0}"));
+    assert!(logs.contains("scene_id=scene"));
+    assert!(logs.contains("run_id="));
+    assert!(!fixture.0.join("output").exists());
+    assert!(!fixture.0.join("escape.tif").exists());
+    assert!(!fs::read_dir(&fixture.0).unwrap().any(|entry| {
+        entry
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .contains(".extract-")
+    }));
+}
+
+#[test]
+fn byte_budgets_and_queue_capacities_preserve_manifest_records_and_dataset_results() {
+    use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
+    fn logged_number(logs: &str, field: &str) -> usize {
+        logs.split(&format!("{field}="))
+            .nth(1)
+            .unwrap()
+            .split_whitespace()
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap()
+    }
+    fn rows(path: &std::path::Path) -> (usize, Vec<Vec<String>>) {
+        let builder =
+            ParquetRecordBatchReaderBuilder::try_new(fs::File::open(path).unwrap()).unwrap();
+        let groups = builder.metadata().num_row_groups();
+        let mut rows = Vec::new();
+        for batch in builder.build().unwrap() {
+            let batch = batch.unwrap();
+            for index in 0..batch.num_rows() {
+                rows.push(
+                    batch
+                        .columns()
+                        .iter()
+                        .map(|column| format!("{:?}", column.slice(index, 1)))
+                        .collect(),
+                );
+            }
+        }
+        (groups, rows)
+    }
+    let fixture = Fixture::with_size(128);
+    fixture.write_label_with_size(128, &[255, 0, 0].repeat(128 * 128));
+    let policy = fixture.configure_small_patches();
+    assert!(fixture.run("scan").status.success());
+    let planned = fixture.run("plan");
+    assert!(
+        planned.status.success(),
+        "{}",
+        String::from_utf8_lossy(&planned.stderr)
+    );
+    let original_plan = fs::read(fixture.0.join(".work/extraction_plan.jsonl")).unwrap();
+    let mut baseline = None;
+    let mut peaks = Vec::new();
+    for (memory, cache, manifest, queue) in [(64, 4, 4, 8), (128, 8, 16, 1), (256, 16, 16, 4)] {
+        fs::write(fixture.0.join("config.toml"), format!("{policy}\n[performance]\nworkers = 4\nmemory_budget = {memory}\ngdal_cache_mb = {cache}\nmanifest_buffer_mb = {manifest}\nqueue_capacity = {queue}\n")).unwrap();
+        let output = fixture.run_with_log("extract", Some("debug"));
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let logs = String::from_utf8_lossy(&output.stderr);
+        let capacity = logged_number(&logs, "inflight_capacity_bytes");
+        let reserved = logged_number(&logs, "reserved_bytes");
+        assert_eq!(capacity + reserved, memory * 1024 * 1024);
+        let mut peak = 0;
+        for line in logs
+            .lines()
+            .filter(|line| line.contains("pipeline admission"))
+        {
+            assert!(logged_number(line, "inflight_bytes") <= capacity);
+            let outstanding = logged_number(line, "outstanding_chunks");
+            assert!(outstanding <= 4 * (queue + 1));
+            peak = peak.max(outstanding);
+        }
+        assert!(peak > 0);
+        peaks.push(peak);
+        let root = fixture.0.join("output");
+        let (groups, records) = rows(&root.join("metadata/manifest.parquet"));
+        assert_eq!(
+            records.len(),
+            original_plan
+                .split(|byte| *byte == b'\n')
+                .filter(|line| !line.is_empty())
+                .count()
+        );
+        if manifest == 4 {
+            assert!(
+                groups > 1,
+                "small writer reservation must exercise row-group flush"
+            );
+        }
+        let metadata: Vec<_> = ["dataset.json", "classes.json", "split.json", "stats.json"]
+            .iter()
+            .map(|name| fs::read(root.join("metadata").join(name)).unwrap())
+            .collect();
+        let result = (records, metadata);
+        if let Some(baseline) = &baseline {
+            assert_eq!(&result, baseline);
+        } else {
+            baseline = Some(result);
+        }
+        let validation = fixture.run("validate");
+        assert!(
+            validation.status.success(),
+            "{}",
+            String::from_utf8_lossy(&validation.stderr)
+        );
+        assert_eq!(
+            fs::read(fixture.0.join(".work/extraction_plan.jsonl")).unwrap(),
+            original_plan
+        );
+        let run: Value =
+            serde_json::from_slice(&fs::read(root.join("metadata/run.json")).unwrap()).unwrap();
+        assert_eq!(run["memory_budget_bytes"], memory * 1024 * 1024);
+        assert_eq!(run["queue_capacity"], queue);
+        assert!(run.get("peak_rss_kb").is_none());
+        assert!(run.get("inflight_bytes").is_none());
+        fs::remove_dir_all(root).unwrap();
+    }
+    assert!(
+        peaks[0] < peaks[2],
+        "byte budget must limit admission independently of queue capacity: {peaks:?}"
+    );
+}
+
+#[test]
+fn insufficient_reservations_fail_before_extraction_and_allow_a_corrected_retry() {
+    let fixture = Fixture::with_size(64);
+    fixture.write_label_with_size(64, &[255, 0, 0].repeat(64 * 64));
+    let policy = fixture.configure_small_patches();
+    assert!(fixture.run("scan").status.success());
+    assert!(fixture.run("plan").status.success());
+    let settings = "\n[performance]\nworkers = 4\nmemory_budget = 48\ngdal_cache_mb = 4\nmanifest_buffer_mb = 4\nqueue_capacity = 2\n";
+    fs::write(fixture.0.join("config.toml"), format!("{policy}{settings}")).unwrap();
+    let failed = fixture.run_with_log("extract", Some("error"));
+    assert_eq!(failed.status.code(), Some(1));
+    let logs = String::from_utf8_lossy(&failed.stderr);
+    assert!(logs.contains("EXTRACTION_BUDGET_FAILED"));
+    assert!(!fixture.0.join("output").exists());
+    assert!(!fs::read_dir(&fixture.0).unwrap().any(|entry| {
+        entry
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .contains(".extract-")
+    }));
+    fs::write(
+        fixture.0.join("config.toml"),
+        format!(
+            "{policy}{}",
+            settings.replace("memory_budget = 48", "memory_budget = 64")
+        ),
+    )
+    .unwrap();
+    let retried = fixture.run("extract");
+    assert!(
+        retried.status.success(),
+        "{}",
+        String::from_utf8_lossy(&retried.stderr)
+    );
+    assert!(fixture.run("validate").status.success());
 }

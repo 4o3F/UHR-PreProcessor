@@ -2,7 +2,7 @@
 
 日期：2026-09-29  
 依据：[PRD Draft v1.1](PRD%20v1.md)，重点对应第 48、49、52、54 节。  
-状态：P1.1～P1.7 的合成数据正确性闭环已实现；Phase 1 真实数据验收仍待进行。下一步 Phase 2。
+状态：P1.1～P1.7 的合成数据正确性闭环及 P2.1～P2.2 并行执行/预算基础已实现；Phase 1 真实数据验收仍待进行。下一步 P2.3。
 
 ## 1. 已确认范围与仓库现状
 
@@ -32,7 +32,7 @@
 | 阶段 | 可交付结果 | 主要验收 | 状态 |
 |---|---|---|---|
 | Phase 1 — Correctness First | 串行完整流水线、不可变提取计划、GeoTIFF 输出、Parquet Manifest、独立校验 | AC-01～10、13～16；AC-11 的串行基线 | 合成数据闭环通过；真实数据待验收 |
-| Phase 2 — Parallel Engine | 有限队列、worker 独立句柄、局部性调度、内存预算 | AC-10、11；并行与串行结果一致 | 未开始 |
+| Phase 2 — Parallel Engine | 有限队列、worker 独立句柄、局部性调度、内存预算 | AC-10、11；并行与串行结果一致 | P2.1～P2.2 合成数据验证通过；P2.3～P2.4 待实施与验收 |
 | Phase 3 — Operational Reliability | SQLite 状态、恢复、重试、完整统计、dry-run、benchmark | AC-12；故障注入和输入变更检查 | 未开始 |
 | Phase 4 — Augmentation & Advanced Dataset Planning | Train-only 增强、来源校验、增强限额、改进空间规划 | AC-17～21；回归 AC-01～16 | 未开始 |
 
@@ -309,3 +309,24 @@ GDAL 的 [PNG 驱动文档](https://gdal.org/en/stable/drivers/raster/png.html)�
 - 本条替代此前保留命令结果/stdout JSON 的约定。所有流水线命令的正常 stdout 为空；成功结果摘要受 `RUST_LOG` 过滤，OpenTelemetry 导出仍独立。Clap 管理帮助、版本和参数报错。错误 Display 格式化及测试 HTTP 响应的 `write!` 属于字符串/协议写入，保留其功能。
 - 验证：`cargo test --locked --offline` 共 38 个测试通过（16 个单元测试、22 个 CLI 集成测试）；格式检查和 Clippy `-D warnings` 通过。代码扫描在 `src/` 和 `tests/` 中未发现 `println!`/`eprintln!`/`print!`/`eprint!`/`dbg!` 或直接 stdout 写入。测试覆盖结果进入 stderr 的 tracing 字段、INFO/DEBUG 配置哈希一致、WARN/ERROR/OFF 下成功结果被过滤、标签转换/复用字段、`run → validate → stats` stdout 为空且统计事件与文件内容一致；本地 OTLP 测试确认 `RUST_LOG=off` 时配置结果仍作为 trace event 导出。
 - 限制与下一步：本次仅统一输出；P1.7 真实大图验收、进程资源采集和后续阶段 TODO 保留。
+
+### 2026-10-01：P2.1 连续空间块与 worker 独立句柄
+
+- 交付：新增 `[performance].workers`，默认 1、范围 1～256，不进入内容配置哈希。同一已验证的 Extraction Plan 可由不同 worker 数执行；`run.json` 只新增执行来源 `workers`，`mode` 区分 serial/parallel，不写入运行指标。
+- 执行：`scheduler.rs` 流式读取并检查 `(scene_id, pixel_y, pixel_x)` 严格顺序；同场景、同行、水平相邻的任务形成最多 32 条的连续块。每个 worker 同时最多承接一个块，逐 patch 完成窗口读写；不在通道中传递像素 buffer。Dataset 在各 worker 线程内创建、复用和关闭，GDAL 内层线程设为 1。Manifest 和业务统计按计划顺序汇总，结果批次受 worker 数和块大小限制。
+- 错误与遥测：正常和错误路径均关闭任务/结果通道并 join 全部线程，再执行目录发布或失败清理；初始化、处理、汇总、计划解析/顺序错误和 worker panic 均有回收覆盖。worker 继承 tracing dispatch 与运行/提取阶段 span，保留 worker、scene、patch 上下文；实际 OTLP 接收确认 worker/scene/patch 的父子关系及 worker span 在 extraction span 结束前关闭。
+- 实际验证：`cargo test --locked --offline` 45 项通过（20 单元、3 Clap、19 CLI/GDAL、3 OTLP）；`cargo fmt --all -- --check` 和 `cargo clippy --all-targets --locked --offline -- -D warnings` 通过。普通沙箱禁止本机 TCP bind，OTLP 测试因此在沙箱外重跑通过，属于环境限制。源码/测试没有 `println!`、`eprintln!`、`print!`、`eprint!`、`dbg!`。
+- 对照证据：同一不可变计划、两个场景、条带/分块 TIFF、3 个 UInt16 波段、旋转 GeoTransform 和 nodata 拒绝，由 1/2/4 workers 提取；除执行来源 `run.json` 外，所有 GeoTIFF、Manifest、业务元数据和统计逐字节一致，每次输出均通过独立 Validator。每个 worker 每场景仅打开一次 source/cache 句柄。4-worker 非法输出路径注入在 ERROR 过滤下保留上下文、退出 1、不发布数据集且清理临时目录。
+- 限制/TODO 与下一步：固定条数限制不等于按字节预算；reader/writer 队列分离、缓冲权重、GDAL cache/Parquet Writer 预算仍属 P2.2，P2.3 还需结合预算验收汇总端缓冲，P2.4 需真实大图 RSS/吞吐/队列压力记录。当前批次屏障会等待慢块，不宣称吞吐提升或 Phase 2 完成。真实业务阈值、>10000×20000 数据、Phase 3/4 和 PRD 第 54 节的剩余验收仍为 TODO。下一步进入 P2.2 前先说明详细实施计划。
+
+### 2026-10-01：P2.2 字节权重准入、有限队列与背压
+
+- 配置与来源：`[performance]` 增加 `memory_budget`、`gdal_cache_mb`、`manifest_buffer_mb`，单位均为 MiB，默认 1024/64/16；`queue_capacity` 默认 2、范围 1～64。正值、溢出和预留关系在加载配置时检查，所有性能参数不进入内容哈希。`run.json` 记录执行配置来源，不包含预算占用、等待或 RSS 测量值。
+- 预算：`budget.rs` 基于 Image 元数据计算 band/dtype、patch 窗口及原生 TIFF block 的权重，计入 Label 256×256 tile、Float64 nodata、mask、编码/验证缓冲与任务元数据。预留 GDAL cache、Manifest 活跃缓冲、预期 Parquet footer、目录/计划元数据、基础/线程开销及有限预取/解析空间后，剩余才可用于任务准入。完整 patch 权重逐个计入，估算保守；单任务不适配或元数据预留不足明确失败。
+- 调度与背压：worker-local 有限任务/输出汇总通道替代 P2.1 的批次屏障，主线程控制字节额度；已排队、正在执行、已完成但未消费的任务都持续占用额度，慢汇总端不能释放未消费结果的额度。每块最多 32 条，按 worker 份额和预算继续切分，避免一个块独占额度；单个重任务可超出均分份额但不得超出全局容量。总 outstanding 块数最多 `workers × (queue_capacity + 1)`。计划 JSON 行按预算限制读取，超大记录在 worker 初始化前拒绝。
+- cache/Manifest：显式调用已锁定的 `gdal-sys 0.12.0` cache API，作用于已初始化的全局 cache，成功/失败均恢复原上限；自身提取 guard 互斥。Manifest 根据预留选定有限行批次/row group，关闭 dictionary/statistics 编码以限制附加缓冲，检查 Row/Arrow/Parquet 占用并显式 flush，预先计入 Parquet 保留的 row-group footer。改变 Manifest 预留可能改变物理 row-group 布局，逻辑记录和顺序一致。
+- 第一版简化边界：采用 PRD §21.3 允许的 worker 内栅格读写融合；bounded write queue 承载 Manifest/统计写入结果，不转交像素 buffer，也不声称已拆分独立 Raster reader/encoder/writer 池。所有出错路径仍关闭两端通道、join 全部 worker 后清理临时目录。
+- 遥测：占用 gauge、准入采样 histogram 和 `queue=task/write/collect` 等待 histogram 经 tracing-opentelemetry/OpenTelemetry SDK 导出；不手工聚合运行指标、不回写 run.json，RUST_LOG=off 仍可导出。退出时占用 gauge 归零，SDK histogram 保存采样最大值；字节采样为额度估算而非 RSS。
+- 实际验证：`cargo test --locked --offline` 56 项通过（29 单元、3 Clap、21 CLI/GDAL、3 OTLP），OTLP 本机 TCP 接收器在允许 loopback 的沙箱外执行；`cargo fmt --all -- --check`、`cargo clippy --all-targets --locked --offline -- -D warnings` 通过，src/tests 禁止的直接输出宏为 0。覆盖 bands/dtype/patch/block 权重、footer/cache/线程预留、算术溢出、GDAL cache 错误退出恢复、份额分块、慢汇总持有额度、超大记录/任务拒绝及通道积压后的失败回收。
+- 合成对照：同一 128×128 输入及不可变计划，64/128/256 MiB、4/8/16 MiB cache、4/16 MiB Manifest 缓冲、8/1/4 队列容量、4 workers；均生成 212 条同序 Manifest 记录和相同业务元数据/统计，并通过独立 Validator。DEBUG 采样始终不超可用字节和 outstanding 上限，低预算降低准入；4 MiB Manifest 确认跨 row group flush。48 MiB 预留不足时退出 1，无正式/临时输出，改成 64 MiB 后可重试成功。原 1/2/4 workers 的多场景、旋转 GeoTransform、条带/分块、dtype、mask/nodata 回归保持通过；OTLP 解析确认额度采样最大值、3 类等待及退出零占用。
+- 限制/TODO 与下一步：上述是受控缓冲的估算准入与合成正确性验证，不是进程 RSS 硬上限或吞吐改善证明；GDAL/codec/allocator/SDK 实际开销仍需压力测量。真实业务输入、>10000×20000 大图及 declared budget 容差验收保留 P2.4 TODO；Phase 2 和 PRD 第 54 节仍未完成。下一步 P2.3 验证受控汇总端的稳定顺序及规模行为，进入前先说明详细计划。

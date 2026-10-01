@@ -1,3 +1,4 @@
+mod budget;
 pub mod candidate_scan;
 pub mod config;
 pub mod discovery;
@@ -6,5 +7,6 @@ pub mod geometry;
 pub mod label_cache;
 pub mod logging;
 pub mod manifest;
+mod scheduler;
 pub mod split_plan;
 pub mod validator;

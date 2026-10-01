@@ -140,6 +140,20 @@ pub fn command_metrics(command: &'static str, outcome: &'static str, duration_se
         command, outcome });
 }
 
+pub(crate) fn pipeline_sample(inflight_bytes: usize, outstanding_chunks: usize) {
+    tracing::event!(target: METRICS_TARGET, tracing::Level::INFO, {
+        "gauge.uhr.pipeline.inflight_bytes" = inflight_bytes as u64,
+        "gauge.uhr.pipeline.outstanding_chunks" = outstanding_chunks as u64,
+        "histogram.uhr.pipeline.admitted_bytes" = inflight_bytes as u64,
+        "histogram.uhr.pipeline.admitted_chunks" = outstanding_chunks as u64 });
+    tracing::debug!(inflight_bytes, outstanding_chunks, "pipeline admission");
+}
+
+pub(crate) fn pipeline_wait(queue: &'static str, seconds: f64) {
+    tracing::event!(target: METRICS_TARGET, tracing::Level::INFO, {
+        "histogram.uhr.pipeline.wait_seconds" = seconds, queue });
+}
+
 /// Run a stage with bounded diagnostics and report failure before its span closes.
 pub fn stage<T>(
     name: &'static str,

@@ -6,12 +6,12 @@
 
 ## 当前状态
 
-已完成 P1.1～P1.7 的合成数据闭环：配置、元数据发现、流式标签转换、候选扫描、确定性空间 split/guard、串行窗口提取、Parquet Manifest 与独立验证。真实大图、业务阈值和并行/恢复/增强验收仍未完成。
+已完成 P1.1～P1.7 的合成数据闭环，以及 P2.1～P2.2 的连续空间块调度、worker 独立句柄和按字节权重准入。1/2/4 workers 的合成多场景输出一致，不同预算/队列配置的 Manifest 记录及业务统计一致。真实大图、业务阈值、RSS/吞吐压力验收及恢复/增强仍未完成。
 
 - [产品需求：PRD Draft v1.1](docs/PRD%20v1.md)
 - [实施计划与阶段验收](docs/implementation-plan.md)
 
-按 PRD 第 52 节依次推进：正确性闭环、并行引擎、运行可靠性、训练集增强与高级规划。下一步是 **Phase 2：并行引擎**；进入前须按 [AGENTS.md](AGENTS.md) 说明每个子步骤的计划与目标。
+按 PRD 第 52 节依次推进：正确性闭环、并行引擎、运行可靠性、训练集增强与高级规划。下一步是 **P2.3：受控汇总端的稳定顺序与规模验证**；进入前须按 [AGENTS.md](AGENTS.md) 说明每个子步骤的计划与目标。
 
 ## 配置检查
 
@@ -65,7 +65,7 @@ cargo run --locked -- plan --config path/to/config.toml
 
 规划结果位于 `.work/extraction_plan.jsonl`、`.work/plan_rejections.jsonl` 和 `.work/plan.json`。重叠 Scene Group 整体分配，其他 Spatial Unit 按连续空间顺序分配；完整 patch footprint 与其他 split 区域相交或进入 guard 时拒绝。比例是目标，若某个 split 在 guard 后没有可用 patch，命令会失败。像素 guard 仅适用于所有场景共享原生米制 CRS；跨 CRS 数据须使用米制 guard。
 
-规划完成后执行串行提取：
+规划完成后执行窗口提取，默认使用 1 个 worker：
 
 ```sh
 cargo run --locked -- extract --config path/to/config.toml
@@ -73,7 +73,26 @@ cargo run --locked -- extract --config path/to/config.toml
 
 命令先核对计划哈希与源指纹，再按窗口生成 `output.root` 下的 train/val/test GeoTIFF 和 `metadata/manifest.parquet`、`dataset.json`、`classes.json`、`split.json`、`stats.json`、`run.json`。Image nodata 比例超阈值的任务在 Manifest 中保留 split、状态与原因，输出路径为空。Manifest 的 `class_histogram` 为 JSON 数组字符串；增强字段为空。正式输出目录必须尚不存在，提取失败不会发布整套数据。当前无恢复功能；单独执行 `extract` 后应运行 `validate-base`。
 
-串行数据集的独立校验与一键执行：
+在配置中设置提取性能参数，下面使用 4 个 worker，其余参数为默认值；worker 数允许 1～256、默认 1，队列容量允许 1～64：
+
+```toml
+[performance]
+workers = 4
+memory_budget = 1024       # MiB，整个提取准入预算
+gdal_cache_mb = 64         # MiB，GDAL 全局 block cache 预留
+manifest_buffer_mb = 16   # MiB，Manifest 活跃批次/编码缓冲预留
+queue_capacity = 2        # 每个 worker、每个方向的空间块队列容量
+```
+
+这些执行参数不参与 `config_hash`，无需因性能参数改变而重建计划。调度器按同场景、同行且水平相邻的位置分块，每块最多 32 个 accepted tasks，再根据预算和 worker 份额缩小块大小。单个大 patch 可超出均分份额，但必须能放进全局可用额度。有限任务队列与有限输出汇总队列产生背压；额度覆盖已排队、正在执行和已完成但未汇总的任务，直到主线程消费结果才释放。总 outstanding 空间块数还受 `workers × (queue_capacity + 1)` 限制。worker 在自己的线程内打开并复用 Image/Label Dataset，逐 patch 读写窗口，GDAL 内层线程固定为 1。
+
+预算先预留 GDAL cache、Manifest 活跃缓冲及预期 Parquet footer、输入/计划元数据、32 MiB 基础开销、每 worker 2 MiB 线程开销及有限计划预取/解析空间；剩余额度按 patch 尺寸、波段/dtype、原生 block、标签 tile、nodata/mask、编码/校验和任务元数据计算保守权重。GDAL cache 通过实际 API 设置，并在成功/失败退出时恢复原上限。Manifest 行批次和 row group 有限，估计或实际缓冲超过预留时明确失败。预算不足不会发布正式数据集。
+
+本步采用 PRD §21.3 允许的简化模型：栅格读取、编码和写入仍在 worker 内完成，输出队列传递有限的 Manifest/统计写入结果，不传递像素 buffer。主线程按计划顺序汇总，所有线程退出后才发布或清理临时数据集。`run.json` 记录执行配置来源，不记录运行测量值。改变 Manifest 缓冲可能改变 Parquet row group 布局，记录内容和顺序保持一致。
+
+预算是准入估算，覆盖受控缓冲和预留，尚不等于实际进程 RSS 的硬上限。GDAL/编解码器、分配器、SDK 与操作系统的实际开销，以及大图 RSS/吞吐/队列压力验收仍属 P2.4 TODO。GDAL cache 是进程全局资源；库模式会互斥自身提取并恢复上限，嵌入方需要协调进程中其他 GDAL 使用方。
+
+基础数据集的独立校验与一键执行：
 
 ```sh
 cargo run --locked -- validate-base --config path/to/config.toml
@@ -95,7 +114,7 @@ RUST_LOG=uhr_preprocessor=error cargo run --locked -- validate-base --config pat
 RUST_LOG=off cargo run --locked -- stats --config path/to/config.toml
 ```
 
-无效过滤表达式产生 `LOG_FILTER_INVALID` WARN 并回退到 INFO。非终端输出关闭 ANSI 颜色。每次 CLI 执行具有独立的 `run_id`，当前串行执行标识为 `worker_id="main"`；嵌套 span 携带 `stage` 及适用的 `scene_id`、`patch_id`，失败事件携带 `error_code` 和错误信息。WARN/ERROR 过滤下仍保留这些上下文。
+无效过滤表达式产生 `LOG_FILTER_INVALID` WARN 并回退到 INFO。非终端输出关闭 ANSI 颜色。每次 CLI 执行具有独立的 `run_id`，主线程标识为 `worker_id="main"`；提取线程继承运行和阶段 span，附加从 0 开始的数值 `worker_id`。嵌套 span 携带 `stage` 及适用的 `scene_id`、`patch_id`，失败事件携带 `error_code` 和错误信息。WARN/ERROR 过滤下仍保留这些上下文。
 
 阶段记录开始、完成、耗时和汇总；扫描、规划、提取和验证按每 1024 条记录报告进度，扫描另有场景结束进度。成功 patch 的细节只在 DEBUG 输出。日志级别不参与配置哈希，不改变数据结果。库本身不安装全局 subscriber，嵌入使用时由调用方提供 subscriber 和运行 span。
 
@@ -111,6 +130,8 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 \
 也支持分别设置 `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` 和 `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT`；信号专用 endpoint 应使用完整的 `/v1/traces` 或 `/v1/metrics` 地址。服务标识为 `uhr-preprocessor`，资源属性包含软件版本。`OTEL_SDK_DISABLED=true` 关闭遥测，`OTEL_TRACES_EXPORTER=none` 或 `OTEL_METRICS_EXPORTER=none` 可关闭单个信号。
 
 SDK 自动聚合 `uhr.commands`、`uhr.stages` counter 和 `uhr.command.duration_seconds`、`uhr.stage.duration_seconds` histogram，指标属性使用命令/阶段及成功或失败状态。span 保留开始/结束时间和父子关系。`RUST_LOG` 只过滤终端日志，独立的 metrics 事件不混入 stdout/stderr，也不把逐 patch ID 作为指标标签。
+
+提取另外导出 `uhr.pipeline.inflight_bytes`、`uhr.pipeline.outstanding_chunks` gauge，以及 `uhr.pipeline.admitted_bytes`、`uhr.pipeline.admitted_chunks`、`uhr.pipeline.wait_seconds` histogram。等待指标用 `queue=task/write/collect` 区分派发、结果发送与顺序收集；字节值表示准入估算，不能用作 RSS。SDK 负责聚合，退出前的占用 gauge 归零，histogram 保留运行期间采样的最大值。
 
 命令成功或失败后都会关闭运行 span 并 flush/shutdown SDK；导出失败记录诊断信息，保持原有业务退出码。运行指标不再回写 `run.json`。OpenTelemetry SDK 不会自动采集峰值 RSS；进程资源接收器/基准工具的接入及真实大图内存验收仍为 TODO。
 

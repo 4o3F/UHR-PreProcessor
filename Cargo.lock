@@ -2331,6 +2331,7 @@ dependencies = [
  "arrow-schema",
  "clap",
  "gdal",
+ "gdal-sys",
  "geo",
  "opentelemetry",
  "opentelemetry-otlp",

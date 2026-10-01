@@ -14,6 +14,14 @@ use prost::Message;
 
 // A local OTLP/HTTP receiver verifies actual SDK output and shutdown flushing.
 fn collect(config: &str, response_status: &str) -> (Output, Vec<(String, Vec<u8>)>) {
+    collect_command("check-config", config, response_status)
+}
+
+fn collect_command(
+    command: &str,
+    config: &str,
+    response_status: &str,
+) -> (Output, Vec<(String, Vec<u8>)>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let endpoint = format!("http://{}", listener.local_addr().unwrap());
     listener.set_nonblocking(true).unwrap();
@@ -59,7 +67,7 @@ fn collect(config: &str, response_status: &str) -> (Output, Vec<(String, Vec<u8>
         requests
     });
     let output = Command::new(env!("CARGO_BIN_EXE_uhr-preprocessor"))
-        .args(["check-config", "--config", config])
+        .args([command, "--config", config])
         .env("OTEL_SDK_DISABLED", "false")
         .env("OTEL_TRACES_EXPORTER", "otlp")
         .env("OTEL_METRICS_EXPORTER", "otlp")
@@ -200,4 +208,190 @@ fn collector_rejection_does_not_change_the_business_exit_code() {
     assert_eq!(output.status.code(), Some(0));
     assert!(output.stdout.is_empty());
     assert_eq!(requests.len(), 2);
+}
+
+#[test]
+fn parallel_extraction_flushes_worker_spans_with_the_original_run_parent() {
+    use gdal::{DriverManager, spatial_ref::SpatialRef};
+    use opentelemetry_proto::tonic::common::v1::any_value::Value;
+    use std::fs;
+
+    let root = std::env::temp_dir().join(format!("uhr-parallel-telemetry-{}", std::process::id()));
+    fs::create_dir_all(root.join("images")).unwrap();
+    fs::create_dir_all(root.join("labels")).unwrap();
+    let mut image = DriverManager::get_driver_by_name("GTiff")
+        .unwrap()
+        .create_with_band_type::<u8, _>(root.join("images/scene.tif"), 64, 64, 1)
+        .unwrap();
+    image
+        .set_geo_transform(&[500_000.0, 1.0, 0.0, 1_000_000.0, 0.0, -1.0])
+        .unwrap();
+    image
+        .set_spatial_ref(&SpatialRef::from_epsg(32633).unwrap())
+        .unwrap();
+    drop(image);
+    let mut encoder = png::Encoder::new(
+        fs::File::create(root.join("labels/scene.png")).unwrap(),
+        64,
+        64,
+    );
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder
+        .write_header()
+        .unwrap()
+        .write_image_data(&vec![0; 64 * 64 * 3])
+        .unwrap();
+    let path = root.join("config.toml");
+    fs::write(
+        &path,
+        r#"
+[input]
+images_dir = "images"
+labels_dir = "labels"
+[classes]
+valid_classes = ["target"]
+mapping = [{ id = 0, name = "target", rgb = [0, 0, 0] }]
+[patch]
+width = 8
+height = 8
+stride_x = 8
+stride_y = 8
+min_valid_ratio = 0.5
+[spatial]
+unit_width = 32
+unit_height = 32
+[split]
+guard_distance = { value = 0.0, unit = "meters" }
+[image_filter]
+max_nodata_ratio = 0.1
+[output]
+root = "output"
+[performance]
+workers = 4
+"#,
+    )
+    .unwrap();
+    for command in ["scan", "plan"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_uhr-preprocessor"))
+            .args([command, "--config"])
+            .arg(&path)
+            .env("OTEL_SDK_DISABLED", "true")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    let (output, requests) = collect_command("extract", path.to_str().unwrap(), "200 OK");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(output.stdout.is_empty());
+    assert!(output.stderr.is_empty());
+    assert_eq!(requests.len(), 2);
+    let traces = ExportTraceServiceRequest::decode(
+        requests
+            .iter()
+            .find(|(path, _)| path == "/v1/traces")
+            .unwrap()
+            .1
+            .as_slice(),
+    )
+    .unwrap();
+    let spans: Vec<_> = traces
+        .resource_spans
+        .iter()
+        .flat_map(|resource| &resource.scope_spans)
+        .flat_map(|scope| &scope.spans)
+        .collect();
+    let run = spans.iter().find(|span| span.name == "run").unwrap();
+    let extraction = spans
+        .iter()
+        .find(|span| {
+            span.name == "stage"
+                && span.attributes.iter().any(|attribute| {
+                    attribute.key == "stage"
+                        && matches!(attribute.value.as_ref().and_then(|value| value.value.as_ref()),
+                            Some(Value::StringValue(value)) if value == "extract")
+                })
+        })
+        .unwrap();
+    assert_eq!(extraction.parent_span_id, run.span_id);
+    let workers: Vec<_> = spans.iter().filter(|span| span.name == "worker").collect();
+    assert_eq!(workers.len(), 4);
+    for worker in workers {
+        assert_eq!(worker.trace_id, run.trace_id);
+        assert_eq!(worker.parent_span_id, extraction.span_id);
+        assert!(worker.end_time_unix_nano >= worker.start_time_unix_nano);
+        assert!(worker.end_time_unix_nano <= extraction.end_time_unix_nano);
+        assert!(
+            worker
+                .attributes
+                .iter()
+                .any(|attribute| attribute.key == "worker_id")
+        );
+    }
+    for patch in spans.iter().filter(|span| span.name == "patch") {
+        let scene = spans
+            .iter()
+            .find(|span| span.span_id == patch.parent_span_id)
+            .unwrap();
+        assert_eq!(scene.name, "scene");
+        let worker = spans
+            .iter()
+            .find(|span| span.span_id == scene.parent_span_id)
+            .unwrap();
+        assert_eq!(worker.name, "worker");
+        assert_eq!(patch.trace_id, run.trace_id);
+    }
+    let metrics = ExportMetricsServiceRequest::decode(
+        requests
+            .iter()
+            .find(|(path, _)| path == "/v1/metrics")
+            .unwrap()
+            .1
+            .as_slice(),
+    )
+    .unwrap();
+    let metrics: Vec<_> = metrics
+        .resource_metrics
+        .iter()
+        .flat_map(|resource| &resource.scope_metrics)
+        .flat_map(|scope| &scope.metrics)
+        .collect();
+    for (name, bound) in [
+        ("uhr.pipeline.admitted_bytes", 1024.0 * 1024.0 * 1024.0),
+        ("uhr.pipeline.admitted_chunks", 12.0),
+    ] {
+        let metric = metrics.iter().find(|metric| metric.name == name).unwrap();
+        let Some(Data::Histogram(histogram)) = &metric.data else {
+            panic!("pipeline admission requires SDK histograms")
+        };
+        assert!(histogram.data_points[0].max.unwrap() > 0.0);
+        assert!(histogram.data_points[0].max.unwrap() <= bound);
+    }
+    let wait = metrics
+        .iter()
+        .find(|metric| metric.name == "uhr.pipeline.wait_seconds")
+        .unwrap();
+    let Some(Data::Histogram(histogram)) = &wait.data else {
+        panic!("wait durations require a SDK histogram")
+    };
+    assert_eq!(histogram.data_points.len(), 3);
+    for name in [
+        "uhr.pipeline.inflight_bytes",
+        "uhr.pipeline.outstanding_chunks",
+    ] {
+        let metric = metrics.iter().find(|metric| metric.name == name).unwrap();
+        let Some(Data::Gauge(gauge)) = &metric.data else {
+            panic!("occupancy requires SDK gauges")
+        };
+        assert_eq!(gauge.data_points[0].value, Some(Number::AsInt(0)));
+    }
+    fs::remove_dir_all(root).unwrap();
 }
