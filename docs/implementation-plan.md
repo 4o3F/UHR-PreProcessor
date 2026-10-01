@@ -1,0 +1,311 @@
+# UHR-PreProcessor 分阶段实施计划
+
+日期：2026-09-29  
+依据：[PRD Draft v1.1](PRD%20v1.md)，重点对应第 48、49、52、54 节。  
+状态：P1.1～P1.7 的合成数据正确性闭环已实现；Phase 1 真实数据验收仍待进行。下一步 Phase 2。
+
+## 1. 已确认范围与仓库现状
+
+- 项目起点仅有实施准备和分阶段计划；功能实现从 P1.1 开始。
+- 项目许可证为 `GPL-3.0-or-later`；根目录保存完整 GPL v3 许可证，README 明确后续版本选项。
+- 保留原始 PRD，本文记录实施顺序、建议细化和验收要求，不替代需求正文。
+- 仓库初始仅有 `docs/PRD v1.md`，尚无源码、Cargo 配置、测试或 CI，Git 尚无提交。
+- 本机已核验：Ubuntu 24.04.4、Rust/Cargo 1.98.1、`pkg-config` 可用；未发现 `gdal-config`，`pkg-config` 无法发现 GDAL、PROJ、GEOS 开发配置。
+- 尚未提供真实数据样例、类别映射或业务阈值。这不阻碍合成 fixture 开发，但真实数据验收需要这些输入。
+
+后文技术细化是实施建议；若实现探针或真实数据表明需要调整，应记录原因和验收影响。不得通过默认放宽空间安全或像素保真要求来绕过问题。
+
+## 2. 全阶段约束
+
+1. Planner 只决定候选、split 和接受范围，不读取 Image 像素；Extractor 只执行已冻结的计划，不重算 split。发现阶段可以读取 Image 元数据。
+2. RGB 必须精确映射，未知颜色报错；非 valid class 仍保留在 Label 和完整 histogram 中。
+3. 基础 Image 不归一化、不重采样、不改变 bands、dtype、像素值；Label cache 和基础 patch 继承正确的 GeoTransform/CRS。
+4. split 按空间单元或场景组分配，不允许 patch 随机划分或棋盘式 hash split。
+5. 用完整 footprint 判断 safe-region 包含关系；跨文件场景同样参与空间泄露检查。
+6. 从 Phase 1 起按行、window、block 或固定批次处理；禁止先收集整图像素或全部 patch buffers。Phase 2 增加的是并行预算控制。
+7. ID、配置哈希、计划顺序和 Manifest 不依赖扫描顺序、线程完成顺序或时间。运行指标由 OpenTelemetry + tracing 记录和导出；`run.json` 保存软件版本、配置哈希和计划来源，不手工回写耗时/RSS。
+8. Validator 重新打开实际输出，独立检查配对、空间元数据和跨 split 距离；违规必须返回非零退出码。
+9. 增强默认关闭，只能在基础数据验证通过后作用于 Train，保留真实来源范围和 lineage。
+
+## 3. 阶段划分
+
+| 阶段 | 可交付结果 | 主要验收 | 状态 |
+|---|---|---|---|
+| Phase 1 — Correctness First | 串行完整流水线、不可变提取计划、GeoTIFF 输出、Parquet Manifest、独立校验 | AC-01～10、13～16；AC-11 的串行基线 | 合成数据闭环通过；真实数据待验收 |
+| Phase 2 — Parallel Engine | 有限队列、worker 独立句柄、局部性调度、内存预算 | AC-10、11；并行与串行结果一致 | 未开始 |
+| Phase 3 — Operational Reliability | SQLite 状态、恢复、重试、完整统计、dry-run、benchmark | AC-12；故障注入和输入变更检查 | 未开始 |
+| Phase 4 — Augmentation & Advanced Dataset Planning | Train-only 增强、来源校验、增强限额、改进空间规划 | AC-17～21；回归 AC-01～16 | 未开始 |
+
+每个子步骤应交付可验证的行为和必要测试。完成一个阶段后，记录测试证据、限制和下一阶段入口；尚未通过的要求保留 TODO，不能记为完成。
+
+**Phase 1 完成仅代表串行正确性闭环。** PRD 第 54 节的第一版完成定义还包含并行、恢复、增强和大图压力测试，必须全部落实后才能宣布第一版可用于真实数据集。
+
+## 4. Phase 1 — Correctness First
+
+### P1.1 工程基础与配置契约
+
+- 建立单个 Cargo package，采用 `lib.rs` + CLI binary；按实际职责增加模块，不预建多 crate workspace 或空接口层。
+- 配置采用 TOML，建立有类型的配置解析与校验、错误分类；CLI 统一使用 Clap，日志与命令结果统一使用 `tracing`，CLI 初始化 `tracing-subscriber` 内置格式化器并输出到 stderr。流水线命令不直接打印到 stdout，完整统计由 `metadata/stats.json` 提供。支持 `RUST_LOG` 过滤，日志配置不参与数据配置哈希。Cargo 声明 `license = "GPL-3.0-or-later"`，锁定依赖并纳入 `Cargo.lock`。
+- 从 P1.1 建立运行/阶段 span，随流水线实现增加 scene/patch span、稳定错误码、阶段耗时和汇总。WARN/ERROR 过滤下仍保留失败上下文；成功 patch 细节仅用 DEBUG，INFO 进度按固定批次汇报，避免日志量随成功 patch 数量逐条增长。
+- 运行指标通过 `tracing-opentelemetry` 的 MetricsLayer 与 OpenTelemetry SDK 聚合；配置 endpoint 后导出 OTLP/HTTP traces 和 metrics。成功/失败退出前关闭运行 span 并 flush，终端日志过滤与遥测独立。遥测故障不改变业务结果，进程资源采集和压力基准另外验收。
+- 默认 patch/stride 为 `512 × 512`，Spatial Unit 为 `4096 × 4096`，split 为 `80/10/10`，edge policy 统一为 `discard_partial`，增强为 `none`。
+- `valid_classes`、`min_valid_ratio`、带单位的 guard distance、`max_nodata_ratio` 必须显式填写；示例只能使用清楚标注的 fixture 参数。
+- 验证 class ID 连续且从 0 开始、RGB 不冲突、valid classes 可解析、比例有限且合法、尺寸非零、乘积不溢出、split 比例和为 1。未知配置项与尚不支持的模式直接报错。
+- 定义配置相对路径的基准为配置文件目录；检查输入、输出、工作目录不发生危险重叠。
+- 定义稳定序列化、`config_hash` 和快速 source fingerprint（path/size/mtime，同时覆盖 Image/Label）；类别映射、空间策略和 nodata 策略都参与内容哈希。
+- 规划命令名为 `uhr-preprocessor`；随实现增加子命令，不暴露只返回成功的占位命令。
+- 建立 CI 基础检查：格式、Clippy、单元测试；首次依赖安装时核验实际 Rust/GDAL 版本兼容性和依赖许可证。
+
+验收：有效 fixture 配置可解析；缺少业务阈值、重复颜色、非法比例、未知键均失败；等价配置的哈希稳定，影响内容的配置变化会改变哈希。
+
+### P1.2 Discovery 与空间模型
+
+- 实现 `discover`：按稳定排序的 basename 配对 `.tif/.tiff` 与 `.png`；缺配对、重复 stem、空数据集明确失败。
+- 只读取元数据，保存尺寸、波段、各波段 dtype/nodata、block organization、压缩、GeoTransform、CRS、源指纹。
+- 检查 TIFF/PNG shape、有效且可逆的仿射变换；报告 striped TIFF，不能静默推断缺失地理参考。
+- 用窗口四角计算仿射 footprint，支持旋转/倾斜项；bbox 用于索引筛选，最终几何判断使用 polygon。
+- 建立场景间 overlap 检测；统一距离计算坐标和单位，记录原始 CRS 与规划坐标系。无法可靠比较空间关系时明确失败。
+- 增加可重复生成的小型多波段、带地理参考 fixture，不提交真实大图。
+
+验收：AC-01；相同输入打乱文件发现顺序后，Scene ID、元数据记录和空间关系一致；包含尺寸错配、缺失变换、重复 stem、旋转变换和跨文件重叠的负例。
+
+### P1.3 流式 Label Canonicalization
+
+- 实现 `prepare-labels`：顺序解码 RGB PNG，精确查表，分块写单通道 tiled GeoTIFF；按最大 class ID 选择 UInt8 或 UInt16。
+- GeoTransform/CRS 从 Image 继承；使用无损压缩，不删除非 valid class。
+- 未知颜色报告 scene、RGB 和计数，转换失败不发布可复用缓存；错误计数也须控制内存。
+- 缓存复用至少检查源指纹、class mapping、shape 和地理参考，不能仅检查路径存在。
+- 验证 PNG 行解码、interlace 和色彩处理方式，禁止颜色管理或隐式类型转换改变 RGB 查表值。
+
+验收：AC-02、03；逐像素核对 class-index，覆盖 UInt8/UInt16、未知颜色、损坏 PNG 和缓存失效。观察内存不出现完整 RGB 图像 buffer。
+
+### P1.4 Candidate Scan 与 Spatial Unit
+
+- 实现 `scan`：按固定网格生成完整窗口，舍弃 partial edge，只读取 canonical Label。
+- 计算 `valid_pixel_count`、完整 histogram 和 `valid_ratio`，以 `>= min_valid_ratio` 接受候选；保存稳定 ID 与拒绝原因。
+- 建立唯一 Spatial Unit 归属、polygon 和聚合统计；初始网格约束见第 8 节。
+- Candidate 和扫描结果按固定批次落盘，Planner 流式读取并聚合；不把全部 candidate 装入 `Vec` 后才继续。
+
+验收：AC-04～06、10；人工可计算 fixture 覆盖阈值等号、全 valid、全非 valid、非整除边缘；监测 scan 没有 Image RasterIO。
+
+### P1.5 Deterministic Split、Guard 与 Extraction Plan
+
+- 实现 `plan`；优先交付默认 `spatial_unit` 模式，其他模式在实际实现前必须明确拒绝。
+- 初始规划采用连续条带/连续网格区域的确定性分配，按 accepted candidate count 接近比例；seed 仅影响明确的方向/顺序选择和同分决策。禁止逐单元 hash 分配。
+- 对重叠 Scene 连通分量采取保守的同 split 约束；附近但不相交的场景仍参加全局 guard 检查。Phase 4 再改进 grouping 与规划质量。
+- 先冻结分配，再根据其他 split 的空间区域构造 safe regions；按完整 patch footprint 接受或拒绝，记录 guard/boundary 原因。
+- 比例是目标而非保证；空间不足或 guard 导致目标 split 无可用 patch 时给出诊断，不能随机挪动 patch 来补足。
+- 产出按 `scene_id/pixel_y/pixel_x` 排序的不可变 Extraction Plan，保存 schema/算法版本、配置哈希、源指纹与 split；后续阶段不得重新决定 split。
+
+验收：AC-07～09；同一 fixture 连续运行 3 次，ID、split、拒绝原因及计划一致；验证跨场景重叠、近邻、旋转 footprint、guard 边界和空间不足的场景。
+
+### P1.6 串行 Window Extraction 与 Manifest
+
+- 实现 `extract`：逐 scene 复用 GDAL handle，依次读取计划内 Image/Label 的同一窗口；先检查计划对应的输入和配置。
+- 按原 dtype 读写，不经统一浮点 buffer 转换；保留 bands、band order、像素、CRS、nodata 和带 offset 的 GeoTransform。
+- 计算 Image nodata ratio，超阈值拒绝；不改变任务原有 split。
+- 使用临时文件写入并重新打开验证，配对都通过才标记完整；失败不发布成功标志。Phase 1 不提供 resume，不覆盖已有正式数据集。
+- 固定批次写出 `manifest.parquet`，同时提供 `dataset.json`、`classes.json`、`split.json`、基础 `stats.json` 与运行信息。
+- Manifest 包含 PRD 第 26 节字段和稳定状态/拒绝原因；基础样本 `synthetic=false`，增强字段为空；拒绝样本没有输出路径，不计入交付 patch 数。
+
+验收：AC-13～15；至少覆盖 UInt8、UInt16、Int16、UInt32、Float32、多波段、不同 block 布局和 nodata。逐像素对照源窗口，重新读取 Parquet 检查 schema、行数、引用和顺序。
+
+### P1.7 独立 Validator 与串行闭环
+
+- 实现 `validate-base`：重新打开实际输出，检查存在性、shape、bands、dtype、合法 class ID、Image/Label 对齐及空间元数据。
+- 从实际输出恢复基础 footprint，核对 Manifest/Plan，检测漏项、重复 ID、错误 split 和未登记文件；不能只验证计划副本。
+- 在全数据集范围检查 Train/Val/Test 的 polygon intersection 和最小距离，不能按 scene 分开验证；大规模检查采用空间索引/分区策略。
+- 增加基础模式的 `validate`、`stats`、`run`，串起 `discover → prepare-labels → scan → plan → extract → validate-base → validate`。Phase 1 仅允许 `augmentation.mode=none`。
+- 制作至少 `2048 × 2048` 的可重复 fixture，并使用较小 Spatial Unit 测到三个 split；另有 fixture 验证默认 `4096 × 4096` 网格。不能用只有一个单元的 fixture 声称验证了三路 split。
+
+阶段出口：AC-01～10、13～16 全部通过；包括输出被篡改、漏写、近邻和跨文件重叠的违规 fixture，CLI 必须非零退出。记录串行耗时和峰值 RSS，作为下一阶段对照，不宣称已完成并行预算或恢复验收。
+
+## 5. Phase 2 — Parallel Engine
+
+- P2.1：按 scene 和连续空间块形成任务，worker 各自打开 Dataset，GDAL 内层线程设为 1；Extractor 继续消费相同计划。
+- P2.2：引入 bounded task/write queue 和背压；按 patch 大小、bands、dtype、解码/编码 buffer 权重控制 in-flight 工作量；计算 GDAL cache 与 writer 的占用。
+- P2.3：Manifest 由受控汇总端按稳定顺序写出，避免完成顺序改变记录内容，避免为了排序无限保留结果。
+- P2.4：在固定输入上比较 1/2/N workers 的记录、split、像素与元数据；对扩大的候选规模记录 RSS、吞吐和队列占用，分别测试 tiled/striped 输入。
+
+阶段出口：AC-10、11；已声明预算及容差范围内的压力测试通过，内存不随 patch 数量持续增长；并行结果通过 Phase 1 全量正确性回归。性能记录注明硬件、存储、压缩和波段条件，不设脱离环境的绝对吞吐承诺。
+
+## 6. Phase 3 — Operational Reliability
+
+- P3.1：增加 SQLite schema/version 和阶段产物引用，持久化 scene、cache、candidate、assignment、task、run、error；数据库不存像素。
+- P3.2：实现 `PLANNED/RUNNING/COMPLETED/FAILED/SKIPPED` 状态转换、有限重试和默认非零失败退出码；区分 dataset fatal error 与 patch I/O error。
+- P3.3：恢复前验证 config hash/source fingerprint，复核已完成输出。处理文件对只写完一半、文件已提交但数据库未提交、崩溃遗留 RUNNING 等窗口；保持原 split。
+- P3.4：实现 `dry-run`，止于 Dataset Plan，不写 Image patches；补齐类别分布、拒绝统计、预计磁盘占用及 benchmark 指标。严格文件 checksum 作为可选指纹模式。
+- P3.5：强制中断再恢复，确认有效完成项不重写、损坏项重做、未完成项继续；配置或源变化不得复用不匹配状态。
+
+阶段出口：AC-12；在不同故障位置的恢复结果与不中断运行一致；完整统计、dry-run、错误诊断可核对；回归前两阶段的确定性和内存约束。增强尚未完成时，仍不宣称满足完整第一版 DoD。
+
+## 7. Phase 4 — Augmentation & Advanced Dataset Planning
+
+- P4.1：先建立 deterministic augmentation plan、稳定参数生成、parent/source lineage、单 parent 数量和总膨胀上限；`none/offline/hybrid` 语义落地。
+- P4.2：依次实现 flip/直角旋转、任意角旋转/affine、source-window/FOV scale；Image/Label 共用几何参数，Label 只做 nearest-neighbor。
+- P4.3：扩大源窗口必须全部位于 Train safe region；spectral gain/offset、noise 等只作用于 Image，参数显式配置，整数输出明确 clip/cast。
+- P4.4：synthetic patch 不写误导性地理参考；最终 Validator 依据全部 source footprints 与 parent lineage 校验空间安全；恢复、状态和统计覆盖增强任务。
+- P4.5：在已有安全约束上增加 class-balanced split、改进 scene grouping 和 region growing，再实现 scene/region 模式。每次优化都回归 leakage 和 determinism。
+- k-fold、rare-class strategy 单独评估；CutMix/ClassMix 依 PRD 属于后续可选扩展，不阻塞第 54 节列出的第一版交付。
+
+阶段出口：AC-17～21；启用增强前后 Val/Test 的集合与像素不变，固定 seed 下参数一致，越界来源被拒绝，损坏 lineage 必须校验失败。全流水线通过 integration/stress test 后逐项核验 PRD 第 54 节。
+
+## 8. 实现前需明确的语义
+
+这些是 PRD 尚未完全定义的实现契约。下列建议将在对应子步骤通过设计和 fixture 固定；涉及真实数据的值由数据集负责人提供。
+
+| 事项 | 建议处理 | 最迟落实 |
+|---|---|---|
+| 距离单位与 CRS | `guard_distance` 显式带单位；相同投影 CRS 也核对轴单位。经纬度或不同 CRS 使用适合数据范围的公共距离坐标系，仅转换几何，不重采样栅格；无法确定时要求指定规划 CRS。无 CRS 仅考虑显式单 scene 像素模式，多 scene 不猜测关系 | P1.2 |
+| 非线性 CRS 变换 | 仿射 footprint 用四角；跨 CRS 变换可能使边弯曲，应细分边界并验证误差。选定空间容差，不能仅转换 bbox 两角 | P1.2 |
+| PNG 输入变体 | 默认契约为精确 RGB8；interlaced RGB 需验证按 pass/行写入受限缓存。RGBA、palette、16-bit 等要么明确定义无损转换，要么在预检中拒绝，不能静默扔掉 alpha 或截位 | P1.3 |
+| 单元与窗口归属 | 初始版本建议只开放非重叠网格，Spatial Unit 尺寸为 patch 尺寸整数倍且共享原点；不支持的 stride 明确报错。以后开放 overlap 前增加跨单元完整 footprint 测试 | P1.4 |
+| 基础 scene grouping | Phase 1 检测真实 overlap 并施加保守同 split 约束；复杂距离聚类延后。不能以 grouping 尚未实现为由跳过跨文件校验 | P1.5 |
+| Guard 的几何定义 | 建议从本 split 区域中减去其他 split 区域按完整 guard distance 的 buffer，再验证完整 footprint。该保守方案可能多丢样本，应报告丢弃量；最终仍独立检查距离 | P1.5 |
+| 边界接触和容差 | 明确 `guard=0` 时接触是否算 intersection；保守方案按 PRD“不得相交”拒绝接触。浮点容差采用固定单位，不允许容差吞掉一个像素的越界 | P1.5 |
+| 样本不足 | 比例是软目标，正比例 split 没有可用 patch 时建议失败并报告原因；不静默放宽 guard | P1.5 |
+| Nodata 多波段语义 | 建议任一所需波段 nodata 即视该像素无效；明确各 band nodata、NaN 与 GDAL mask 的合并规则，保留合法的零值；策略进入配置哈希 | P1.6 |
+| Manifest 中拒绝记录 | 建议增加 `status/rejection_reason`，未接受任务的输出路径可空；训练消费者只读取 COMPLETED。这样符合 PRD 第 18 节的 nodata 原因记录要求；schema 在 P1.6 固定 | P1.6 |
+| 确定性的比较范围 | 计划和 Manifest 记录、顺序、ID、像素、元数据完全一致；编码格式/库版本纳入运行信息。若要求跨版本 Parquet/TIFF 字节相同，另行固定编码器，不用逻辑一致冒充字节一致 | P1.7 |
+| 业务输入 | 提供 class mapping、valid classes、min valid ratio、guard 值及单位、max nodata ratio、典型 TIFF/PNG 与存储条件 | 真实数据验收前 |
+
+## 9. 存储与模块边界
+
+初始采用单 package 内模块，按 P1.1～P1.7 逐步形成：
+
+| 职责 | 模块方向 | 不应承担的工作 |
+|---|---|---|
+| 配置与命令入口 | `config`, `cli` | 隐式填充业务阈值 |
+| 数据发现与标签准备 | `discovery`, `geospatial`, `label_codec`, `label_cache` | 自动 resize/warp 修补输入 |
+| 数据集规划 | `candidate_scan`, `spatial_unit`, `split_planner`, `guard`, `extraction_plan` | Image 像素提取 |
+| 栅格执行 | `raster_reader`, `raster_writer`, `executor` | 再决定 split |
+| 交付与独立验证 | `manifest`, `statistics`, `validator` | 仅信任 Planner 结果 |
+| 后续阶段能力 | `state_store`, `augmenter` | 提前引入未用的通用扩展框架 |
+
+工作产物放在 `.work/`，正式交付按 PRD 第 24 节放在 `metadata/` 与 `train/val/test/{images,labels}/`。
+
+Phase 1 的 candidate/plan/manifest 采用有 schema 版本的磁盘记录与固定批次写入；可以使用 Parquet 的分批读写，不以大内存 DataFrame 作为流水线前提。Spatial Unit 和几何索引的内存需计量，规模超过上限时分区/落盘或明确失败。Phase 3 再引入事务状态和恢复，不让早期临时存储变成第二套恢复数据库。
+
+## 10. 环境准备与实现探针
+
+进入 P1.1/P1.2 时先完成以下最小探针，再扩展完整实现：
+
+1. 安装/确认 GDAL 开发库、头文件、工具和必要编译工具，确认 GTiff/PNG 驱动可用。当前环境尚未安装这些依赖，本轮未执行系统修改。
+2. 建立锁定版本的 Rust `gdal` 最小程序，创建、写入、按 window 读取并重新打开多波段 GeoTIFF，验证 bands/dtype/GeoTransform/CRS。
+3. 验证大 PNG 的行解码与 interlace 行为、有限内存转换，确认不会触发整图 buffer。
+4. 验证 polygon intersection/distance、CRS 单位和坐标轴顺序；选定几何库前先用旋转/相邻/重叠 fixture 核验。GEOS 是否作为直接系统依赖待探针决定。
+5. 验证分批 Parquet 写入/读回和稳定记录顺序；随后锁定 schema、工具链和 CI 环境。
+
+官方资料核验：Rust [`gdal` 项目](https://github.com/georust/gdal#version-support)说明构建需要兼容的 GDAL 头文件与共享库，因此仅有 Cargo 不足以开始栅格集成测试。安装后再核对具体 crate/GDAL 版本组合。
+
+GDAL 的 [PNG 驱动文档](https://gdal.org/en/stable/drivers/raster/png.html)说明 PNG 随机读取可能反复从头解压；Rust [`png::Reader`](https://docs.rs/png/latest/png/struct.Reader.html)提供行读取接口，而 `next_frame` 需要完整帧 buffer。因此 Label 准备优先验证顺序行解码，再转为 tiled cache。
+
+## 11. 验收记录要求
+
+每次阶段交付记录：实现范围、执行命令、fixture/真实输入、结果、峰值 RSS（涉及内存时）、未完成项。
+
+- 静态检查：格式、Clippy、配置/schema 检查。
+- 运行验收：真实 CLI 执行、输出重开、像素与空间关系比较、非零失败路径。
+- 压力与真实数据验收：大于 `10000 × 20000` 的栅格、多个 scene、典型存储介质上的内存/吞吐/恢复测试；合成测试通过不能替代真实输入兼容性验证。
+
+## 12. 阶段实施记录
+
+### 2026-09-29：P1.1 工程基础与配置契约
+
+- 已实现单个 Rust package、`lib.rs` 与 `uhr-preprocessor check-config` CLI；没有暴露未实现的流水线命令。
+- TOML 配置对未知字段和未支持模式失败；业务阈值必填。路径以配置文件目录为基准，检查输入、工作和输出目录的重叠。类别映射、网格、split、guard、nodata 策略参与稳定内容哈希；Image 与 Label 的路径/大小/mtime 参与快速源指纹。
+- 已提供仅供合成 fixture 使用的 `examples/fixture.toml`，以及格式、Clippy、测试 CI。`Cargo.lock` 已生成；本机通过 `cargo metadata --locked --offline` 查看直接和传递 Rust 依赖的许可证字段。
+- 验证：`cargo fmt --all -- --check`、`cargo clippy --all-targets --locked --offline -- -D warnings`、`cargo test --locked --offline` 均通过，4 个配置/指纹测试通过；`cargo run --locked --offline -- check-config --config examples/fixture.toml` 成功输出稳定哈希。
+- 限制：`check-config` 只验证配置，不表示输入配对、栅格或空间关系已通过。当前主机缺少 `gdal-config`、GDAL/PROJ 开发库；P1.2 需先安装并核对 Rust GDAL crate 与系统版本、驱动和许可证。当前用户没有免密码 sudo；APT 模拟显示安装 GDAL 相关开发包需要新增约 105 个包，因此尚未修改系统环境。真实数据输入和业务阈值仍待提供，不阻碍合成 fixture 开发。
+- TODO：P1.2～P1.7 以及 AC-01～16 的运行验收均未完成。Phase 1 不得标记完成。
+
+### 2026-09-29：P1.2 依赖无关部分
+
+- 已实现稳定的 TIFF/PNG basename 配对：忽略扩展名大小写，按 scene ID 排序；空输入、缺配对、重复 `.tif/.tiff` stem 会报错。暂未接入 CLI，因为 metadata 和空间检查尚未完成。
+- 已实现从六参数 GeoTransform 与像素窗口计算四角 polygon/bbox，拒绝非有限或不可逆变换；在相同坐标系内用凸多边形分离轴检查重叠，边界接触计入相交。
+- 验证：格式、Clippy、测试通过，共 9 个单元测试；覆盖稳定顺序、配对失败、旋转四角、bbox 相交但 polygon 不交、边界接触和无效变换。
+- TODO：读取真实 TIFF/PNG 元数据、核对 shape 与 block/CRS、跨 CRS 转换和误差控制、完整 scene overlap/grouping、可重复栅格 fixture；这些是 P1.2 的验收条件，当前未完成 AC-01。
+
+### 2026-09-29：P1.2 元数据发现与空间模型完成
+
+- 本机 GDAL/PROJ 开发环境现已安装，`gdal-config --version` 与 `pkg-config --modversion gdal` 均返回 `3.8.4`；Rust `gdal 0.19.0` 已锁定并实际编译。CI 增加 GDAL 开发包安装。
+- `discover --config` 只读取 TIFF 元数据和 PNG header，核对尺寸、RGB8、GeoTransform、CRS，记录各波段 dtype/nodata/block、压缩、源路径/大小/mtime/指纹与原始 footprint；工作目录原子发布 `scenes.json`。
+- 默认要求同一米制投影 CRS；经纬度或不同 CRS 需显式指定米制 `spatial.planning_crs`。变换后边界先按边分 16 段，再按 1 cm 中点偏差阈值递归细分，超出误差或顶点上限时失败；规划 polygon 用于跨文件相交判断，连通重叠场景取得稳定 group ID。不将经纬度度数当作米。
+- 验证：`cargo fmt --all -- --check`、`cargo clippy --all-targets --locked --offline -- -D warnings`、`cargo test --locked --offline` 通过；14 个单元测试与 1 个 CLI 集成测试覆盖多波段、压缩瓦片、缺 CRS/变换、尺寸不符、不同 CRS、显式规划 CRS、重叠关系和失败时不发布新目录。相同输入的序列化目录可重复。
+- 限制：真实业务数据尚未提供，AC-01 的运行证据来自合成 GeoTIFF/PNG。坐标变换采用 1 cm 边界近似，数据若跨越投影奇异区或超出所选规划 CRS 的适用范围将失败。后续 Guard/Validator 仍须对容差和安全距离独立验收；大规模场景几何索引尚未实现。
+
+### 2026-09-29：P1.3 流式标签标准化完成
+
+- `prepare-labels` 对 RGB8 PNG 精确查表，按 128 行的固定批次写入压缩 tiled 单波段 GeoTIFF；Adam7 交错 PNG 按 pass 行更新对应窗口，均不构造完整 RGB 帧。按最大 class ID 选择 UInt8/UInt16，所有类别原值保留。
+- 缓存继承对应 Image 的 GeoTransform/CRS；复用检查配置哈希、Image/Label 快速源指纹、shape、dtype 和实际缓存地理参考。失败时不发布新的缓存 stamp，未知颜色报告 scene/RGB/计数，未知颜色表有 256 项上限。
+- 验证：格式、Clippy、测试通过；14 个单元测试、5 个 CLI 集成测试覆盖像素精确值、UInt16、Adam7、损坏 PNG、未知颜色、缓存复用和源变更后重建。重新打开缓存核对像素、dtype、GeoTransform、CRS。
+- 限制：严格内容 checksum 仍未实现，快速指纹无法检测路径、大小和 mtime 都不变的篡改。真实超大 PNG 的峰值 RSS 与吞吐尚未测量；P1.7 的压力验收仍需完成。
+
+### 2026-09-29：P1.4 Candidate Scan 与 Spatial Unit 完成
+
+- `scan` 复核标签缓存后，只按窗口读取 class-index Label；按非重叠网格生成完整 patch，舍弃 partial edge，计算完整 histogram、valid 像素数和 `>= min_valid_ratio` 状态。候选 ID 与单元 ID 基于 scene 和像素坐标稳定生成。
+- 候选逐条写入 JSONL；单元按固定网格归属聚合 accepted 统计，最多允许 10 万个单元驻留，超过则明确失败。单元 footprint 保存原始与规划 CRS 几何。`scan.json` 保存 schema、配置/源指纹、计数和记录文件哈希；扫描前后核对源指纹。
+- 验证：格式、Clippy、测试通过；CLI fixture 覆盖阈值等号、阈值上方全拒绝、全 valid、全非 valid、非整除边缘、完整 histogram、稳定输出和单元聚合。代码中 Image 仅在 discovery 读取元数据，candidate scan 的像素读取只针对 Label 缓存。
+- 限制：大规模 scene/unit 空间索引和 RSS/吞吐压力测试仍在 P1.7；候选文件是带 schema/哈希的 JSONL 中间产物，最终 Manifest 的 Parquet 格式由 P1.6 实现。
+
+### 2026-09-29：P1.5 Deterministic Split、Guard 与 Extraction Plan 完成
+
+- `plan` 先验证扫描 schema、配置/源指纹和记录哈希，再将多 Scene 的重叠连通组作为不可拆分分配原子，其他 Spatial Unit 按 seed 决定的连续空间方向排序。按 accepted candidate 数量选取 train/val/test 连续分界，比例为软目标，不逐 patch 随机分配。
+- 分配冻结后用 R-tree 查询其他 split 的 Unit，按完整 patch polygon 检查相交和米制 guard 距离；像素 guard 在共同原生米制 CRS 下保守换算，否则明确拒绝。相交、guard、低 valid 比例分别记录拒绝原因。正比例 split 在过滤后无 patch 时失败并说明原因。
+- 只将最终接受的候选写入排序的 `extraction_plan.jsonl`；`plan.json` 保存算法/schema 版本、输入哈希、稳定分配和输出哈希。Extractor 后续只能消费该计划，不重新决定 split。
+- 验证：128×128 合成场景三路 split、0/4.5/100 米 guard、连续 3 次输出相同、跨文件邻近距离、重叠场景整体分配、输入记录篡改检测均通过；格式、Clippy 和测试通过。
+- 限制：当前规划策略优先满足连续空间与安全约束，类别分布优化留待 Phase 4；真实数据的比例、guard 损失、规划内存和吞吐尚未验收。边界比较额外使用 2 cm 保守余量，需在 P1.7 与真实 GSD 一起审查。
+
+### 2026-09-29：P1.6 串行 Window Extraction 与 Manifest 完成
+
+- `extract` 先核对 plan schema、配置哈希、计划与拒绝文件 SHA-256，以及当前 scene 的源指纹；按 scene 复用 Image/Label GDAL handle，只读取计划内窗口，不重算 split。输出目录存在时拒绝覆盖；整套数据在同一父目录的临时目录中生成，全部成功后发布。
+- 多波段 Image 按原 dtype 读写，保留波段顺序、像素、nodata、color interpretation、scale/offset、CRS 与窗口偏移 GeoTransform；Label 使用已验证的 class-index 缓存。重新打开每个切片核对数据类型、元数据、每 band 像素和显式数据集 mask。UInt64/Int64 nodata 使用 GDAL 整数接口，避免 `f64` 精度损失。
+- 无效像素采用任一 Image band 的 nodata、NaN 或 GDAL mask 的并集；仅当 ratio `> max_nodata_ratio` 时拒绝，保留原 split 与 `REJECTED_IMAGE_NODATA` 原因。接受样本为 `COMPLETED`，基础样本 `synthetic=false`；增强字段为空。显式数据集 mask 写入内部 TIFF mask；无法无损保存的 per-band 显式 mask 会失败，不静默丢失。
+- 固定 1024 行批次写入 `metadata/manifest.parquet`，涵盖 PRD 第 26 节字段与状态；`class_histogram` 使用 JSON 数组字符串。提供 `dataset.json`、`classes.json`、`split.json`、`stats.json`、`run.json`；统计包括整体与分 split 计数、像素/类别比例、valid/nodata ratio 10 桶分布和拒绝原因。快速源指纹增加 TIFF `.msk`/`.aux.xml` 的存在性、路径、大小与 mtime。
+- 验证：64×64 三路 split fixture 覆盖 nodata 阈值拒绝、Parquet 重新读取、输出引用与逐像素比对、计划篡改时不发布、已有目录不覆盖；另覆盖 UInt8、UInt16、Int16、UInt32、Float32、UInt64、大整数 nodata、多波段、striped/tiled 源布局和内部显式 mask。格式、Clippy、15 个单元测试及 11 个 CLI 集成测试通过。
+- 限制：尚未在真实大图上测 RSS/吞吐，也未处理可变单 band 显式 mask；源快速指纹无法识别 path/size/mtime 均不变的篡改。P1.7 仍须从正式输出独立验证 Manifest、切片完整性和跨 split 几何安全；Phase 1 尚未完成。
+
+### 2026-09-29：P1.7 独立 Validator 与串行闭环（合成数据）
+
+- `validate-base` 独立重开正式输出的 Parquet、Image/Label TIFF，按计划顺序逐条核对 ID、scene、空间单元、split、源指纹、输出路径和状态；从实际切片复核 shape、bands、dtype、nodata、color interpretation、scale/offset、像素、Label class ID/histogram、GeoTransform/CRS 和真实 footprint。Image nodata/mask 比例由源窗口独立重算，不能只信 Manifest 数值。
+- R-tree 在公共米制 CRS 中对实际交付 patch 做 Train/Val/Test 全局相交和最小距离检查，违规返回非零；同时检查 Manifest/计划行数、重复 ID、漏写/多写文件及 `stats.json` 的整体与分 split 计数和类别 histogram。超过 250,000 个交付 patch 时明确失败，不把未验收的大规模索引伪装为已通过。
+- `validate` 目前等价于基础模式校验；`stats` 校验后打印统计；`run` 串行执行 discover → prepare-labels → scan → plan → extract → validate-base，并在 `run.json` 记录耗时和 Linux 峰值 RSS。所有命令使用同一个配置哈希与源快速指纹；正式目录存在时不覆盖。
+- 验证：2048×2048 合成场景完成 `run → validate → stats`，三路 split 均有交付；本机一次 CLI `run` 记录 1082 ms、峰值 RSS 95,704 KiB（仅用于同机串行基线）。默认 4096×4096 Spatial Unit 的 4096×512 场景生成 8 个候选、1 个单元。CLI fixture 对计划篡改、交付像素篡改、文件漏写、统计篡改、以及将一个相邻空间单元改派到其他 split 后的真实输出重叠均返回非零；单元测试覆盖相交、guard 违规与等号边界。
+- 限制/TODO：真实业务输入、多个 scene 的生产规模与 >10000×20000 压力验收尚缺；R-tree 当前设 250,000 patch 上限，超大交付物需分区或外部排序校验。当前序列化模式不提供并行预算、断点恢复或增强，不能宣称满足 PRD 第 54 节的第一版完成定义。Phase 2 实施前须先说明子步骤计划。
+
+### 2026-09-30：CLI 统一迁移至 Clap
+
+- 用 Clap `Parser` / `Subcommand` / `Args` 派生定义替代手工参数解析，锁定 `clap 4.6.7` 并启用 `derive`。保留全部 10 个子命令及 `<command> --config <FILE>` 调用方式，也支持 `--config=<FILE>`；解析完成后才加载配置和进入流水线。
+- 顶层 `--help`、`--version` 和子命令 `--help` 返回 0，且不读取配置。缺少命令、未知命令、缺少配置参数/值、未知参数、重复配置和多余位置参数由 Clap 报错并返回 2；已有配置/执行失败路径仍返回 1。README 补充帮助用法，AGENTS.md 记录后续 CLI 参数统一使用 Clap 的约束。
+- 验证：`cargo test --locked --offline` 通过，共 16 个单元测试和 17 个 CLI 集成测试；新增 2 个 CLI 测试覆盖帮助/版本无配置读取及上述参数失败路径，原有 15 个栅格流水线集成测试仍通过。`cargo fmt --all -- --check`、`cargo clippy --all-targets --locked --offline -- -D warnings` 均通过。
+- 限制与下一步：本次仅变更命令入口，P1.7 的真实大图与生产规模验收 TODO 仍保留；Phase 2 尚未开始，进入其子步骤前仍须说明详细实施计划。
+
+### 2026-09-30：P1.1 tracing 日志补齐
+
+- 补齐此前缺失的日志基础：锁定 `tracing 0.1.44` 与 `tracing-subscriber 0.3.23`（`env-filter`），新增 `logging` 模块。CLI 在 Clap 解析完成后安装 subscriber；默认 INFO，使用内置文本格式化器、stderr 和终端颜色检测。支持 `RUST_LOG` 的级别/模块过滤，无效表达式记录 `LOG_FILTER_INVALID` WARN 后回退 INFO。库不自行安装 subscriber。
+- 每次 CLI 运行建立独立的 `run_id` 和 `worker_id="main"` 上下文；配置、发现、标签准备、扫描、规划、提取、验证、目录发布和运行指标写入都有阶段 span。场景/patch 操作用嵌套 span 保留适用的 `scene_id`/`patch_id`，失败事件记录静态操作错误码和原有错误信息。上下文 span 在 ERROR 级别启用，保证 WARN/ERROR 过滤不会丢失失败上下文；创建 span 本身不输出 ERROR 事件。
+- 阶段开始/完成、耗时、计数汇总使用 INFO；扫描、规划、提取和验证每 1024 条记录报告一次阶段进度，扫描另有场景结束进度。成功 patch 的细节使用 DEBUG。stdout 保留原有命令结果和 `stats` JSON；诊断过滤不改变配置哈希、计划、像素和元数据。
+- 验证：`cargo test --locked --offline` 通过，共 16 个单元测试、19 个 CLI 集成测试；`cargo fmt --all -- --check` 和 `cargo clippy --all-targets --locked --offline -- -D warnings` 通过。CLI 实测覆盖默认 INFO、INFO/DEBUG/WARN/ERROR/OFF 过滤、无效表达式回退、非终端无 ANSI、stdout 与配置哈希一致、DEBUG 与 INFO 下候选/空间单元记录字节一致、ERROR 过滤下未知 RGB 的场景上下文和交付像素篡改的 patch 上下文；2048×2048 合成流水线覆盖各阶段、单一运行 ID、耗时和无逐成功 patch INFO，`stats` stdout 仍可解析为 JSON。
+- 限制/TODO：本次补齐当前串行流水线的 Rust 诊断日志，不代表真实大图压力验收。Phase 2 仍须实现 worker span 传播及并行队列/吞吐指标；Phase 3 仍须实现持久运行身份与恢复、重试、状态转换事件。P1.7 的真实数据和生产规模 TODO 继续保留，未开始后续阶段。
+
+### 2026-09-30：CLI 公共配置参数归并
+
+- `--config` 集中定义在顶层 `Cli`，使用全局参数；`Command` 的 10 个变体均为无字段变体，仅表达操作类型。删除 `ConfigArgs` 和逐变体提取路径的 `config_path()`，统一入口加载配置后再分派操作。
+- 保留 `<command> --config <FILE>` 与等号写法，同时支持 `--config <FILE> <command>`。Clap 不允许全局参数直接标记 required，因此参数定义使用 `required=false`，由非可选 `PathBuf` 字段在 Clap 转换匹配结果为 `Cli` 时检查存在性；缺参仍返回 Clap 错误与退出码 2，且不初始化日志或加载配置。帮助文字明确配置为所有命令必填。
+- 验证：`cargo test --locked --offline` 通过，共 16 个单元测试、20 个 CLI 集成测试；新增参数位置测试确认子命令前后及两种赋值写法均进入同一个配置加载入口，已有缺参/帮助/版本和栅格流水线测试通过。`cargo fmt --all -- --check`、`cargo clippy --all-targets --locked --offline -- -D warnings` 通过。
+- 限制与下一步：仅整理 CLI 公共参数；P1.7 真实数据与生产规模验收 TODO、Phase 2/3 日志扩展及后续阶段实施门槛保持有效。
+
+### 2026-09-30：P1.1 OpenTelemetry 运行指标替换
+
+- 删除 CLI 的 `record_run_metrics` / `record_run_metrics_inner`、`/proc/self/status` 读取和运行指标文件回写。`run.json` 仅保留软件版本、配置哈希及计划来源；`run` stdout 保留验证计数和数据集路径。本条替代此前 P1.7 的手工耗时/RSS 文件记录机制，历史合成基线数值仍只代表当时测量结果。
+- 接入 `tracing-opentelemetry 0.33.0`、OpenTelemetry API/SDK `0.32.x` 和 OTLP exporter `0.32.0`。运行/阶段计时通过 tracing 指标事件交给 MetricsLayer；SDK 聚合 `uhr.commands`、`uhr.stages` counter 和以秒计的运行/阶段 histogram，属性限于命令/阶段与结果状态。span 由 SDK 保存时间、父子关系与错误状态，指标事件不混入控制台输出。
+- 设置通用或信号专用 OTLP endpoint 后启用 HTTP/protobuf 导出；未设置 endpoint 时不连接默认 Collector。支持 SDK 总开关和单信号 `none` 开关。终端 `RUST_LOG` 过滤与遥测 layer 独立；成功或失败路径先关闭运行 span，再 shutdown/flush providers。遥测初始化/导出失败保持原有业务退出码，资源属性含服务名和版本。
+- 验证：`cargo test --locked --offline` 全部通过，共 16 个单元测试和 22 个 CLI 集成测试；格式检查、Clippy `-D warnings` 通过。新增本地 OTLP/HTTP 接收测试用官方 protobuf 类型解析真实 SDK 请求，核对短命令成功/失败均收到 traces 和 metrics、root/stage 的 trace ID 与 parent ID、span 时间/失败状态、counter 的单次计数与 outcome、histogram 的 count/sum；`RUST_LOG=off` 下仍导出且 stdout/stderr 不混入指标。接收端返回 HTTP 400 时配置检查仍返回业务成功。原有 2048×2048 数据流水线及空间/像素回归通过，确认 `run.json` 不再含耗时/RSS 字段。
+- 限制/TODO：仅验证本地 OTLP 协议接收与 SDK 生命周期，未进行远端 Collector/后端部署验收。进程资源指标不会由该 tracing/SDK 接入自动采集；进程接收器或外部基准工具、真实大图峰值 RSS/吞吐和后续并行/恢复指标仍待验收。本次不表示 Phase 2/3 或 PRD 第 54 节完成。
+
+### 2026-09-30：P1.1 统一命令结果输出至 tracing
+
+- 全仓扫描确认剩余 21 处直接终端打印均位于 CLI 分派入口，全部替换为每个命令的结构化 INFO 事件；配置哈希、计数、路径及 split 计数作为字段记录，沿用运行上下文。`stats` 校验后读取统计 JSON，通过 `stats` 字段报告紧凑 JSON；机器读取仍使用正式交付的 `metadata/stats.json`。
+- 本条替代此前保留命令结果/stdout JSON 的约定。所有流水线命令的正常 stdout 为空；成功结果摘要受 `RUST_LOG` 过滤，OpenTelemetry 导出仍独立。Clap 管理帮助、版本和参数报错。错误 Display 格式化及测试 HTTP 响应的 `write!` 属于字符串/协议写入，保留其功能。
+- 验证：`cargo test --locked --offline` 共 38 个测试通过（16 个单元测试、22 个 CLI 集成测试）；格式检查和 Clippy `-D warnings` 通过。代码扫描在 `src/` 和 `tests/` 中未发现 `println!`/`eprintln!`/`print!`/`eprint!`/`dbg!` 或直接 stdout 写入。测试覆盖结果进入 stderr 的 tracing 字段、INFO/DEBUG 配置哈希一致、WARN/ERROR/OFF 下成功结果被过滤、标签转换/复用字段、`run → validate → stats` stdout 为空且统计事件与文件内容一致；本地 OTLP 测试确认 `RUST_LOG=off` 时配置结果仍作为 trace event 导出。
+- 限制与下一步：本次仅统一输出；P1.7 真实大图验收、进程资源采集和后续阶段 TODO 保留。

@@ -1,0 +1,730 @@
+//! Typed Phase 1 configuration. Only implemented modes are accepted.
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    error::Error,
+    fmt, fs,
+    path::{Component, Path, PathBuf},
+    time::UNIX_EPOCH,
+};
+
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawConfig {
+    input: Input,
+    classes: Classes,
+    patch: Patch,
+    spatial: Spatial,
+    split: Split,
+    image_filter: ImageFilter,
+    #[serde(default)]
+    augmentation: Augmentation,
+    output: Output,
+    #[serde(default)]
+    work: Work,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Input {
+    images_dir: PathBuf,
+    labels_dir: PathBuf,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Classes {
+    mapping: Vec<Class>,
+    valid_classes: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Class {
+    pub id: u16,
+    pub name: String,
+    pub rgb: [u8; 3],
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Patch {
+    #[serde(default = "default_patch")]
+    width: u32,
+    #[serde(default = "default_patch")]
+    height: u32,
+    #[serde(default = "default_patch")]
+    stride_x: u32,
+    #[serde(default = "default_patch")]
+    stride_y: u32,
+    #[serde(default)]
+    edge_policy: EdgePolicy,
+    min_valid_ratio: f64,
+}
+
+fn default_patch() -> u32 {
+    512
+}
+
+#[derive(Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum EdgePolicy {
+    #[default]
+    DiscardPartial,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Spatial {
+    #[serde(default)]
+    mode: SpatialMode,
+    #[serde(default = "default_unit")]
+    unit_width: u32,
+    #[serde(default = "default_unit")]
+    unit_height: u32,
+    /// Required when inputs are geographic or use different CRSs.
+    planning_crs: Option<String>,
+}
+
+fn default_unit() -> u32 {
+    4096
+}
+
+#[derive(Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum SpatialMode {
+    #[default]
+    SpatialUnit,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Split {
+    #[serde(default = "default_train")]
+    train_ratio: f64,
+    #[serde(default = "default_val_test")]
+    val_ratio: f64,
+    #[serde(default = "default_val_test")]
+    test_ratio: f64,
+    #[serde(default)]
+    seed: u64,
+    guard_distance: Distance,
+}
+
+fn default_train() -> f64 {
+    0.8
+}
+
+fn default_val_test() -> f64 {
+    0.1
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Distance {
+    value: f64,
+    unit: DistanceUnit,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum DistanceUnit {
+    Meters,
+    Pixels,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ImageFilter {
+    max_nodata_ratio: f64,
+}
+
+#[derive(Debug, Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Augmentation {
+    #[serde(default)]
+    mode: AugmentationMode,
+}
+
+#[derive(Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum AugmentationMode {
+    #[default]
+    None,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Output {
+    root: PathBuf,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Work {
+    #[serde(default = "default_work_root")]
+    root: PathBuf,
+}
+
+impl Default for Work {
+    fn default() -> Self {
+        Self {
+            root: default_work_root(),
+        }
+    }
+}
+
+fn default_work_root() -> PathBuf {
+    PathBuf::from(".work")
+}
+
+#[derive(Debug)]
+pub struct LoadedConfig {
+    pub images_dir: PathBuf,
+    pub labels_dir: PathBuf,
+    pub output_root: PathBuf,
+    pub work_root: PathBuf,
+    pub planning_crs: Option<String>,
+    pub patch_width: u32,
+    pub patch_height: u32,
+    pub stride_x: u32,
+    pub stride_y: u32,
+    pub spatial_unit_width: u32,
+    pub spatial_unit_height: u32,
+    pub min_valid_ratio: f64,
+    pub max_nodata_ratio: f64,
+    pub split_ratios: [f64; 3],
+    pub seed: u64,
+    pub guard_value: f64,
+    pub guard_unit: GuardUnit,
+    pub classes: Vec<Class>,
+    pub valid_class_ids: Vec<u16>,
+    pub config_hash: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GuardUnit {
+    Meters,
+    Pixels,
+}
+
+#[derive(Debug)]
+pub enum ConfigError {
+    Io(String),
+    Parse(String),
+    Validation(String),
+}
+
+impl fmt::Display for ConfigError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io(message) => write!(formatter, "config I/O: {message}"),
+            Self::Parse(message) => write!(formatter, "config syntax: {message}"),
+            Self::Validation(message) => write!(formatter, "config validation: {message}"),
+        }
+    }
+}
+
+impl Error for ConfigError {}
+
+#[derive(Serialize)]
+struct ContentPolicy<'a> {
+    version: u8,
+    classes: &'a [Class],
+    valid_class_ids: &'a [u16],
+    patch: &'a Patch,
+    spatial: &'a Spatial,
+    split: &'a Split,
+    image_filter: &'a ImageFilter,
+    augmentation: &'a Augmentation,
+}
+
+impl LoadedConfig {
+    pub fn load(path: impl AsRef<Path>) -> Result<Self, ConfigError> {
+        let config_path = fs::canonicalize(path.as_ref())
+            .map_err(|e| ConfigError::Io(format!("{}: {e}", path.as_ref().display())))?;
+        let base = config_path
+            .parent()
+            .ok_or_else(|| ConfigError::Validation("config has no parent directory".into()))?;
+        let source = fs::read_to_string(&config_path)
+            .map_err(|e| ConfigError::Io(format!("{}: {e}", config_path.display())))?;
+        let raw: RawConfig = toml::from_str(&source)
+            .map_err(|e| ConfigError::Parse(format!("{}: {e}", config_path.display())))?;
+        Self::from_raw(raw, base).map_err(ConfigError::Validation)
+    }
+
+    fn from_raw(mut raw: RawConfig, base: &Path) -> Result<Self, String> {
+        if raw.classes.mapping.is_empty() {
+            return Err("classes.mapping must not be empty".into());
+        }
+        raw.classes.mapping.sort_by_key(|class| class.id);
+        let mut names = BTreeMap::new();
+        let mut colors = BTreeSet::new();
+        for (expected, class) in raw.classes.mapping.iter().enumerate() {
+            if usize::from(class.id) != expected {
+                return Err("class IDs must be continuous starting at 0".into());
+            }
+            if class.name.trim().is_empty() || class.name != class.name.trim() {
+                return Err(format!("class {} has an empty or padded name", class.id));
+            }
+            if names.insert(class.name.as_str(), class.id).is_some() {
+                return Err(format!("duplicate class name: {}", class.name));
+            }
+            if !colors.insert(class.rgb) {
+                return Err(format!("duplicate RGB color: {:?}", class.rgb));
+            }
+        }
+        if raw.classes.valid_classes.is_empty() {
+            return Err("classes.valid_classes must not be empty".into());
+        }
+        let mut valid_ids = BTreeSet::new();
+        for name in &raw.classes.valid_classes {
+            let id = names
+                .get(name.as_str())
+                .ok_or_else(|| format!("unknown valid class: {name}"))?;
+            if !valid_ids.insert(*id) {
+                return Err(format!("duplicate valid class: {name}"));
+            }
+        }
+        let valid_class_ids: Vec<u16> = valid_ids.into_iter().collect();
+
+        for (name, value) in [
+            ("patch.width", raw.patch.width),
+            ("patch.height", raw.patch.height),
+            ("patch.stride_x", raw.patch.stride_x),
+            ("patch.stride_y", raw.patch.stride_y),
+            ("spatial.unit_width", raw.spatial.unit_width),
+            ("spatial.unit_height", raw.spatial.unit_height),
+        ] {
+            if value == 0 {
+                return Err(format!("{name} must be positive"));
+            }
+        }
+        raw.patch
+            .width
+            .checked_mul(raw.patch.height)
+            .ok_or("patch area overflows u32")?;
+        raw.spatial
+            .unit_width
+            .checked_mul(raw.spatial.unit_height)
+            .ok_or("spatial unit area overflows u32")?;
+        if raw.patch.stride_x != raw.patch.width || raw.patch.stride_y != raw.patch.height {
+            return Err("Phase 1 supports only non-overlapping patch grid".into());
+        }
+        if !raw.spatial.unit_width.is_multiple_of(raw.patch.width)
+            || !raw.spatial.unit_height.is_multiple_of(raw.patch.height)
+        {
+            return Err("spatial unit dimensions must be multiples of patch dimensions".into());
+        }
+        ratio("patch.min_valid_ratio", raw.patch.min_valid_ratio, false)?;
+        ratio(
+            "image_filter.max_nodata_ratio",
+            raw.image_filter.max_nodata_ratio,
+            false,
+        )?;
+        for (name, value) in [
+            ("split.train_ratio", raw.split.train_ratio),
+            ("split.val_ratio", raw.split.val_ratio),
+            ("split.test_ratio", raw.split.test_ratio),
+        ] {
+            ratio(name, value, true)?;
+        }
+        if (raw.split.train_ratio + raw.split.val_ratio + raw.split.test_ratio - 1.0).abs() > 1e-9 {
+            return Err("split ratios must sum to 1".into());
+        }
+        if !raw.split.guard_distance.value.is_finite() || raw.split.guard_distance.value < 0.0 {
+            return Err("split.guard_distance.value must be finite and nonnegative".into());
+        }
+        if raw
+            .spatial
+            .planning_crs
+            .as_ref()
+            .is_some_and(|crs| crs.trim().is_empty())
+        {
+            return Err("spatial.planning_crs must not be empty".into());
+        }
+        // IEEE negative zero has the same policy meaning as positive zero.
+        normalize_zero(&mut raw.patch.min_valid_ratio);
+        normalize_zero(&mut raw.image_filter.max_nodata_ratio);
+        normalize_zero(&mut raw.split.train_ratio);
+        normalize_zero(&mut raw.split.val_ratio);
+        normalize_zero(&mut raw.split.test_ratio);
+        normalize_zero(&mut raw.split.guard_distance.value);
+
+        let images_dir = resolve_path(base, &raw.input.images_dir)?;
+        let labels_dir = resolve_path(base, &raw.input.labels_dir)?;
+        let output_root = resolve_path(base, &raw.output.root)?;
+        let work_root = resolve_path(base, &raw.work.root)?;
+        for (name, path) in [("images_dir", &images_dir), ("labels_dir", &labels_dir)] {
+            if !path.is_dir() {
+                return Err(format!(
+                    "{name} must be an existing directory: {}",
+                    path.display()
+                ));
+            }
+        }
+        let paths = [
+            ("images_dir", &images_dir),
+            ("labels_dir", &labels_dir),
+            ("output.root", &output_root),
+            ("work.root", &work_root),
+        ];
+        for i in 0..paths.len() {
+            for j in (i + 1)..paths.len() {
+                if paths[i].1.starts_with(paths[j].1) || paths[j].1.starts_with(paths[i].1) {
+                    return Err(format!("{} and {} overlap", paths[i].0, paths[j].0));
+                }
+            }
+        }
+
+        let policy = ContentPolicy {
+            version: 1,
+            classes: &raw.classes.mapping,
+            valid_class_ids: &valid_class_ids,
+            patch: &raw.patch,
+            spatial: &raw.spatial,
+            split: &raw.split,
+            image_filter: &raw.image_filter,
+            augmentation: &raw.augmentation,
+        };
+        let bytes = serde_json::to_vec(&policy).map_err(|e| format!("serialize policy: {e}"))?;
+        let config_hash = format!("{:x}", Sha256::digest(bytes));
+        Ok(Self {
+            images_dir,
+            labels_dir,
+            output_root,
+            work_root,
+            planning_crs: raw.spatial.planning_crs,
+            patch_width: raw.patch.width,
+            patch_height: raw.patch.height,
+            stride_x: raw.patch.stride_x,
+            stride_y: raw.patch.stride_y,
+            spatial_unit_width: raw.spatial.unit_width,
+            spatial_unit_height: raw.spatial.unit_height,
+            min_valid_ratio: raw.patch.min_valid_ratio,
+            max_nodata_ratio: raw.image_filter.max_nodata_ratio,
+            split_ratios: [
+                raw.split.train_ratio,
+                raw.split.val_ratio,
+                raw.split.test_ratio,
+            ],
+            seed: raw.split.seed,
+            guard_value: raw.split.guard_distance.value,
+            guard_unit: match raw.split.guard_distance.unit {
+                DistanceUnit::Meters => GuardUnit::Meters,
+                DistanceUnit::Pixels => GuardUnit::Pixels,
+            },
+            classes: raw.classes.mapping,
+            valid_class_ids,
+            config_hash,
+        })
+    }
+}
+
+fn ratio(name: &str, value: f64, positive: bool) -> Result<(), String> {
+    if !value.is_finite() || value > 1.0 || (positive && value <= 0.0) || (!positive && value < 0.0)
+    {
+        return Err(format!(
+            "{name} must be finite and in {}",
+            if positive { "(0, 1]" } else { "[0, 1]" }
+        ));
+    }
+    Ok(())
+}
+
+fn normalize_zero(value: &mut f64) {
+    if *value == 0.0 {
+        *value = 0.0;
+    }
+}
+
+fn resolve_path(base: &Path, input: &Path) -> Result<PathBuf, String> {
+    let absolute = if input.is_absolute() {
+        input.to_path_buf()
+    } else {
+        base.join(input)
+    };
+    let mut ancestor = absolute.as_path();
+    let mut suffix = Vec::new();
+    while !ancestor.exists() {
+        let name = ancestor
+            .file_name()
+            .ok_or_else(|| format!("invalid path: {}", input.display()))?;
+        suffix.push(name.to_os_string());
+        ancestor = ancestor
+            .parent()
+            .ok_or_else(|| format!("invalid path: {}", input.display()))?;
+    }
+    let mut resolved =
+        fs::canonicalize(ancestor).map_err(|e| format!("path {}: {e}", ancestor.display()))?;
+    for part in suffix.iter().rev() {
+        resolved.push(part);
+    }
+    let mut normalized = PathBuf::new();
+    for component in resolved.components() {
+        match component {
+            Component::ParentDir => {
+                normalized.pop();
+            }
+            Component::CurDir => {}
+            other => normalized.push(other.as_os_str()),
+        }
+    }
+    Ok(normalized)
+}
+
+/// Fast change detector for one image/label pair. This is not a content checksum.
+pub fn source_fingerprint(image: &Path, label: &Path) -> Result<String, String> {
+    let mut digest = Sha256::new();
+    digest.update(b"uhr-source-fingerprint-v2\0");
+    for (role, path) in [
+        (b"image\0".as_slice(), image),
+        (b"label\0".as_slice(), label),
+    ] {
+        let canonical =
+            fs::canonicalize(path).map_err(|e| format!("source {}: {e}", path.display()))?;
+        let metadata =
+            fs::metadata(&canonical).map_err(|e| format!("source {}: {e}", canonical.display()))?;
+        if !metadata.is_file() {
+            return Err(format!("source is not a file: {}", canonical.display()));
+        }
+        let modified = metadata
+            .modified()
+            .map_err(|e| format!("source mtime {}: {e}", canonical.display()))?
+            .duration_since(UNIX_EPOCH)
+            .map_err(|e| format!("source mtime {}: {e}", canonical.display()))?;
+        let path_bytes = canonical
+            .to_str()
+            .ok_or_else(|| format!("source path is not UTF-8: {}", canonical.display()))?
+            .as_bytes();
+        digest.update(role);
+        digest.update((path_bytes.len() as u64).to_le_bytes());
+        digest.update(path_bytes);
+        digest.update(metadata.len().to_le_bytes());
+        digest.update(modified.as_secs().to_le_bytes());
+        digest.update(modified.subsec_nanos().to_le_bytes());
+    }
+    // GDAL can store an explicit mask or auxiliary raster metadata beside a TIFF.
+    // Their presence and stat data are part of the fast source identity as well.
+    for suffix in [".msk", ".aux.xml"] {
+        let sidecar = image.with_file_name(format!(
+            "{}{}",
+            image
+                .file_name()
+                .ok_or("image path has no file name")?
+                .to_string_lossy(),
+            suffix
+        ));
+        digest.update(suffix.as_bytes());
+        if sidecar.exists() {
+            let canonical = fs::canonicalize(&sidecar)
+                .map_err(|e| format!("image sidecar {}: {e}", sidecar.display()))?;
+            let metadata = fs::metadata(&canonical)
+                .map_err(|e| format!("image sidecar {}: {e}", canonical.display()))?;
+            if !metadata.is_file() {
+                return Err(format!(
+                    "image sidecar is not a file: {}",
+                    canonical.display()
+                ));
+            }
+            let modified = metadata
+                .modified()
+                .map_err(|e| format!("image sidecar mtime {}: {e}", canonical.display()))?
+                .duration_since(UNIX_EPOCH)
+                .map_err(|e| format!("image sidecar mtime {}: {e}", canonical.display()))?;
+            digest.update(b"present\0");
+            digest.update(canonical.to_string_lossy().as_bytes());
+            digest.update(metadata.len().to_le_bytes());
+            digest.update(modified.as_secs().to_le_bytes());
+            digest.update(modified.subsec_nanos().to_le_bytes());
+        } else {
+            digest.update(b"absent\0");
+        }
+    }
+    Ok(format!("{:x}", digest.finalize()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+
+    struct Fixture(PathBuf);
+
+    impl Fixture {
+        fn new() -> Self {
+            let path = std::env::temp_dir().join(format!(
+                "uhr-config-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            fs::create_dir_all(path.join("images")).unwrap();
+            fs::create_dir_all(path.join("labels")).unwrap();
+            Self(path)
+        }
+
+        fn parse(&self, source: &str) -> Result<LoadedConfig, String> {
+            let raw = toml::from_str(source).map_err(|e| format!("{e}"))?;
+            LoadedConfig::from_raw(raw, &self.0)
+        }
+    }
+
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            fs::remove_dir_all(&self.0).unwrap();
+        }
+    }
+
+    fn valid() -> String {
+        r#"
+[input]
+images_dir = "images"
+labels_dir = "labels"
+[classes]
+valid_classes = ["building"]
+mapping = [
+  { id = 0, name = "background", rgb = [0, 0, 0] },
+  { id = 1, name = "building", rgb = [255, 0, 0] },
+]
+[patch]
+min_valid_ratio = 0.25
+[spatial]
+[split]
+guard_distance = { value = 512.0, unit = "pixels" }
+[image_filter]
+max_nodata_ratio = 0.1
+[output]
+root = "out"
+"#
+        .to_string()
+    }
+
+    #[test]
+    fn defaults_and_hash_are_stable_for_equivalent_configs() {
+        let fixture = Fixture::new();
+        let first = fixture.parse(&valid()).unwrap();
+        let equivalent = valid()
+            .replace(
+                "[spatial]\n",
+                "[spatial]\nunit_width = 4096\nunit_height = 4096\n",
+            )
+            .replace(
+                "[patch]\n",
+                "[patch]\nwidth = 512\nheight = 512\nstride_x = 512\nstride_y = 512\n",
+            );
+        let second = fixture.parse(&equivalent).unwrap();
+        assert_eq!(first.config_hash, second.config_hash);
+        assert_eq!(first.valid_class_ids, vec![1]);
+        assert_eq!(first.classes.len(), 2);
+        assert!(first.work_root.ends_with(".work"));
+        let changed = fixture.parse(&valid().replace("0.25", "0.26")).unwrap();
+        assert_ne!(first.config_hash, changed.config_hash);
+        for changed_text in [
+            valid().replace("rgb = [255, 0, 0]", "rgb = [254, 0, 0]"),
+            valid().replace("value = 512.0", "value = 513.0"),
+            valid().replace("max_nodata_ratio = 0.1", "max_nodata_ratio = 0.2"),
+            valid().replace("[spatial]\n", "[spatial]\nplanning_crs = \"EPSG:32633\"\n"),
+        ] {
+            assert_ne!(
+                first.config_hash,
+                fixture.parse(&changed_text).unwrap().config_hash
+            );
+        }
+        let zero = fixture.parse(&valid().replace("0.25", "0.0")).unwrap();
+        let negative_zero = fixture.parse(&valid().replace("0.25", "-0.0")).unwrap();
+        assert_eq!(zero.config_hash, negative_zero.config_hash);
+    }
+
+    #[test]
+    fn rejects_missing_business_values_unknown_keys_and_invalid_mapping() {
+        let fixture = Fixture::new();
+        assert!(
+            fixture
+                .parse(&valid().replace("min_valid_ratio = 0.25", ""))
+                .is_err()
+        );
+        assert!(
+            fixture
+                .parse(&valid().replace("max_nodata_ratio = 0.1", ""))
+                .is_err()
+        );
+        assert!(
+            fixture
+                .parse(
+                    &valid().replace("guard_distance = { value = 512.0, unit = \"pixels\" }", "")
+                )
+                .is_err()
+        );
+        assert!(
+            fixture
+                .parse(&valid().replace("[patch]", "[patch]\nunknown = 1"))
+                .is_err()
+        );
+        assert!(
+            fixture
+                .parse(&valid().replace("rgb = [255, 0, 0]", "rgb = [0, 0, 0]"))
+                .is_err()
+        );
+        assert!(fixture.parse(&valid().replace("id = 1", "id = 2")).is_err());
+        assert!(
+            fixture
+                .parse(&valid().replace("[\"building\"]", "[\"missing\"]"))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn rejects_bad_ratios_grid_modes_and_overlapping_paths() {
+        let fixture = Fixture::new();
+        assert!(fixture.parse(&valid().replace("0.25", "1.1")).is_err());
+        assert!(
+            fixture
+                .parse(&valid().replace("[split]\n", "[split]\nval_ratio = 0.2\n"))
+                .is_err()
+        );
+        assert!(
+            fixture
+                .parse(&valid().replace("[spatial]\n", "[spatial]\nmode = \"scene\"\n"))
+                .is_err()
+        );
+        assert!(
+            fixture
+                .parse(&valid().replace("[patch]\n", "[patch]\nstride_x = 256\n"))
+                .is_err()
+        );
+        assert!(
+            fixture
+                .parse(&valid().replace("root = \"out\"", "root = \"images/out\""))
+                .is_err()
+        );
+        assert!(
+            fixture
+                .parse(&valid().replace("root = \"out\"", "root = \"out/../images\""))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn fingerprints_both_sources_and_rejects_missing_source() {
+        let fixture = Fixture::new();
+        let image = fixture.0.join("images/a.tif");
+        let label = fixture.0.join("labels/a.png");
+        fs::write(&image, b"image").unwrap();
+        fs::write(&label, b"label").unwrap();
+        let before = source_fingerprint(&image, &label).unwrap();
+        fs::write(&label, b"label changed").unwrap();
+        assert_ne!(before, source_fingerprint(&image, &label).unwrap());
+        let after_label = source_fingerprint(&image, &label).unwrap();
+        fs::write(&image, b"image changed").unwrap();
+        assert_ne!(after_label, source_fingerprint(&image, &label).unwrap());
+        let before_mask = source_fingerprint(&image, &label).unwrap();
+        fs::write(fixture.0.join("images/a.tif.msk"), b"mask").unwrap();
+        assert_ne!(before_mask, source_fingerprint(&image, &label).unwrap());
+        assert!(source_fingerprint(&image, &fixture.0.join("missing.png")).is_err());
+    }
+}

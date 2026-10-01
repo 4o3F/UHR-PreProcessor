@@ -1,0 +1,33 @@
+# Synthetic fixture policy only. Supply real classes and thresholds for a dataset.
+[input]
+images_dir = "images"
+labels_dir = "labels"
+
+[classes]
+valid_classes = ["building"]
+mapping = [
+  { id = 0, name = "background", rgb = [0, 0, 0] },
+  { id = 1, name = "building", rgb = [255, 0, 0] },
+]
+
+[patch]
+min_valid_ratio = 0.25
+
+[spatial]
+mode = "spatial_unit"
+
+[split]
+seed = 7
+guard_distance = { value = 512.0, unit = "pixels" }
+
+[image_filter]
+max_nodata_ratio = 0.1
+
+[augmentation]
+mode = "none"
+
+[output]
+root = "../dataset"
+
+[work]
+root = "../.work"

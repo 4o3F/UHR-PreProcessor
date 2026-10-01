@@ -1,0 +1,1336 @@
+use std::{
+    fs,
+    path::PathBuf,
+    process::Command,
+    sync::atomic::{AtomicU64, Ordering},
+};
+
+use gdal::{DriverManager, spatial_ref::SpatialRef};
+use serde_json::Value;
+
+static NEXT: AtomicU64 = AtomicU64::new(0);
+
+struct Fixture(PathBuf);
+
+impl Fixture {
+    fn new() -> Self {
+        Self::with_size(16)
+    }
+
+    fn with_size(size: usize) -> Self {
+        let path = std::env::temp_dir().join(format!(
+            "uhr-discover-cli-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir_all(path.join("images")).unwrap();
+        fs::create_dir_all(path.join("labels")).unwrap();
+        let image_path = path.join("images/scene.tif");
+        let driver = DriverManager::get_driver_by_name("GTiff").unwrap();
+        let mut image = driver
+            .create_with_band_type::<u16, _>(&image_path, size, size, 3)
+            .unwrap();
+        image
+            .set_geo_transform(&[500_000.0, 1.0, 0.0, 1_000_000.0, 0.0, -1.0])
+            .unwrap();
+        image
+            .set_spatial_ref(&SpatialRef::from_epsg(32633).unwrap())
+            .unwrap();
+        drop(image);
+        let label_path = path.join("labels/scene.png");
+        let mut encoder = png::Encoder::new(
+            fs::File::create(label_path).unwrap(),
+            size as u32,
+            size as u32,
+        );
+        encoder.set_color(png::ColorType::Rgb);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder
+            .write_header()
+            .unwrap()
+            .write_image_data(&vec![0; size * size * 3])
+            .unwrap();
+        fs::write(path.join("config.toml"), r#"
+[input]
+images_dir = "images"
+labels_dir = "labels"
+[classes]
+valid_classes = ["target"]
+mapping = [{ id = 0, name = "background", rgb = [0, 0, 0] }, { id = 1, name = "target", rgb = [255, 0, 0] }]
+[patch]
+min_valid_ratio = 0.2
+[spatial]
+[split]
+guard_distance = { value = 10.0, unit = "meters" }
+[image_filter]
+max_nodata_ratio = 0.1
+[output]
+root = "output"
+"#).unwrap();
+        Self(path)
+    }
+
+    fn run(&self, command: &str) -> std::process::Output {
+        self.run_with_log(command, None)
+    }
+
+    fn run_with_log(&self, command: &str, filter: Option<&str>) -> std::process::Output {
+        let mut cli = Command::new(env!("CARGO_BIN_EXE_uhr-preprocessor"));
+        cli.args([command, "--config"])
+            .arg(self.0.join("config.toml"))
+            .env_remove("RUST_LOG")
+            .env("OTEL_SDK_DISABLED", "true");
+        if let Some(filter) = filter {
+            cli.env("RUST_LOG", filter);
+        }
+        cli.output().unwrap()
+    }
+
+    fn write_label(&self, data: &[u8]) {
+        self.write_label_with_size(16, data);
+    }
+
+    fn write_label_with_size(&self, size: u32, data: &[u8]) {
+        let path = self.0.join("labels/scene.png");
+        let mut encoder = png::Encoder::new(fs::File::create(path).unwrap(), size, size);
+        encoder.set_color(png::ColorType::Rgb);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder
+            .write_header()
+            .unwrap()
+            .write_image_data(data)
+            .unwrap();
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.0).unwrap();
+    }
+}
+
+#[test]
+fn diagnostic_filters_control_all_output_and_preserve_configuration_identity() {
+    fn logged_hash(logs: &str) -> &str {
+        logs.split("config_hash=")
+            .nth(1)
+            .unwrap()
+            .split_whitespace()
+            .next()
+            .unwrap()
+    }
+    let fixture = Fixture::new();
+    let baseline = fixture.run("check-config");
+    assert!(baseline.status.success());
+    assert!(baseline.stdout.is_empty());
+    let logs = String::from_utf8_lossy(&baseline.stderr);
+    let hash = logged_hash(&logs).to_owned();
+    assert_eq!(hash.len(), 64);
+    assert!(logs.contains("INFO"));
+    assert!(logs.contains("run_id="));
+    assert!(logs.contains("worker_id="));
+    assert!(logs.contains("stage=\"config\""));
+    assert!(!logs.contains("DEBUG"));
+    assert!(!logs.contains('\x1b'));
+    for filter in ["info", "debug", "warn", "error", "off"] {
+        let output = fixture.run_with_log("check-config", Some(filter));
+        assert!(output.status.success(), "filter={filter}");
+        assert!(output.stdout.is_empty(), "filter={filter}");
+        let logs = String::from_utf8_lossy(&output.stderr);
+        if matches!(filter, "info" | "debug") {
+            assert_eq!(logged_hash(&logs), hash);
+            assert!(logs.contains("configuration validated"));
+        }
+        if filter == "debug" {
+            assert!(logs.contains("DEBUG"));
+            assert!(logs.contains("configuration loaded"));
+        } else if matches!(filter, "warn" | "error" | "off") {
+            assert!(logs.is_empty(), "filter={filter}: {logs}");
+        }
+    }
+    let invalid = fixture.run_with_log("check-config", Some("uhr_preprocessor=not-a-level"));
+    assert!(invalid.status.success());
+    assert!(invalid.stdout.is_empty());
+    let warning = String::from_utf8_lossy(&invalid.stderr);
+    assert_eq!(logged_hash(&warning), hash);
+    assert!(warning.contains("WARN"));
+    assert!(warning.contains("LOG_FILTER_INVALID"));
+    assert!(warning.contains("run_id="));
+}
+
+#[test]
+fn scene_errors_keep_context_under_error_only_filter() {
+    let fixture = Fixture::new();
+    fixture.write_label(&[9, 8, 7].repeat(16 * 16));
+    let output = fixture.run_with_log("prepare-labels", Some("error"));
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    let logs = String::from_utf8_lossy(&output.stderr);
+    let contextual = logs
+        .lines()
+        .find(|line| line.contains("LABEL_SCENE_FAILED"))
+        .unwrap();
+    for field in [
+        "run_id=",
+        "stage=\"prepare-labels\"",
+        "scene_id=scene",
+        "worker_id=",
+        "unknown RGB",
+    ] {
+        assert!(contextual.contains(field), "missing {field}: {contextual}");
+    }
+    assert!(!logs.contains("INFO"));
+    assert!(!logs.contains("DEBUG"));
+}
+
+#[test]
+fn discover_cli_publishes_catalogue_only_on_success() {
+    let fixture = Fixture::new();
+    let output = fixture.run("discover");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let catalogue_path = fixture.0.join(".work/scenes.json");
+    let initial = fs::read(&catalogue_path).unwrap();
+    let json: Value = serde_json::from_slice(&initial).unwrap();
+    assert_eq!(json["schema_version"], 1);
+    assert_eq!(json["scenes"][0]["scene_id"], "scene");
+    assert_eq!(json["scenes"][0]["bands"].as_array().unwrap().len(), 3);
+    assert_eq!(json["scenes"][0]["footprint"]["bbox"]["min_x"], 500_000.0);
+
+    fs::write(fixture.0.join("labels/scene.png"), b"corrupt PNG").unwrap();
+    let failed = fixture.run("discover");
+    assert!(!failed.status.success());
+    assert_eq!(fs::read(&catalogue_path).unwrap(), initial);
+}
+
+#[test]
+fn prepare_labels_preserves_pixels_and_reuses_only_matching_cache() {
+    let fixture = Fixture::new();
+    let mut pixels = vec![0; 16 * 16 * 3];
+    for y in 0..16 {
+        for x in 0..16 {
+            if (x + y) % 2 == 0 {
+                pixels[(y * 16 + x) * 3] = 255;
+            }
+        }
+    }
+    fixture.write_label(&pixels);
+    let first = fixture.run("prepare-labels");
+    assert!(
+        first.status.success(),
+        "{}",
+        String::from_utf8_lossy(&first.stderr)
+    );
+    assert!(first.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&first.stderr).contains("labels_written=1"));
+    let cache_path = fixture.0.join(".work/labels/scene.class.tif");
+    let cache = gdal::Dataset::open(&cache_path).unwrap();
+    assert_eq!(cache.raster_count(), 1);
+    assert_eq!(
+        cache.rasterband(1).unwrap().band_type(),
+        gdal::raster::GdalDataType::UInt8
+    );
+    assert_eq!(
+        cache.geo_transform().unwrap(),
+        [500_000.0, 1.0, 0.0, 1_000_000.0, 0.0, -1.0]
+    );
+    assert_eq!(cache.spatial_ref().unwrap().auth_code().unwrap(), 32633);
+    let values = cache
+        .rasterband(1)
+        .unwrap()
+        .read_as::<u8>((0, 0), (16, 16), (16, 16), None)
+        .unwrap();
+    for y in 0..16 {
+        for x in 0..16 {
+            assert_eq!(values.data()[y * 16 + x], u8::from((x + y) % 2 == 0));
+        }
+    }
+    drop(cache);
+    let second = fixture.run("prepare-labels");
+    assert!(second.status.success());
+    assert!(second.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&second.stderr).contains("labels_reused=1"));
+
+    pixels[0..3].copy_from_slice(&[0, 0, 255]);
+    fixture.write_label(&pixels);
+    let failed = fixture.run("prepare-labels");
+    assert!(!failed.status.success());
+    assert!(String::from_utf8_lossy(&failed.stderr).contains("unknown RGB"));
+    assert!(cache_path.exists());
+    pixels[0..3].copy_from_slice(&[0, 0, 0]);
+    fixture.write_label(&pixels);
+    let refreshed = fixture.run("prepare-labels");
+    assert!(
+        refreshed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&refreshed.stderr)
+    );
+    assert!(refreshed.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&refreshed.stderr).contains("labels_written=1"));
+}
+
+#[test]
+fn prepare_labels_decodes_adam7_rows_without_full_image_buffer() {
+    let fixture = Fixture::new();
+    fs::write(
+        fixture.0.join("labels/scene.png"),
+        include_bytes!("fixtures/interlaced_checkerboard_16x16.png"),
+    )
+    .unwrap();
+    let result = fixture.run("prepare-labels");
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let cache = gdal::Dataset::open(fixture.0.join(".work/labels/scene.class.tif")).unwrap();
+    let values = cache
+        .rasterband(1)
+        .unwrap()
+        .read_as::<u8>((0, 0), (16, 16), (16, 16), None)
+        .unwrap();
+    for y in 0..16 {
+        for x in 0..16 {
+            assert_eq!(values.data()[y * 16 + x], u8::from((x + y) % 2 == 0));
+        }
+    }
+}
+
+#[test]
+fn prepare_labels_uses_uint16_for_class_256() {
+    let fixture = Fixture::new();
+    let config_path = fixture.0.join("config.toml");
+    let original = fs::read_to_string(&config_path).unwrap();
+    let mut mapping =
+        String::from("mapping = [{ id = 0, name = \"background\", rgb = [0, 0, 0] },\n");
+    for id in 1..256 {
+        mapping.push_str(&format!(
+            "{{ id = {id}, name = \"class_{id}\", rgb = [{id}, 0, 0] }},\n"
+        ));
+    }
+    mapping.push_str("{ id = 256, name = \"target\", rgb = [0, 1, 0] }]\n");
+    let start = original.find("mapping = ").unwrap();
+    let end = original[start..].find("\n[patch]").unwrap() + start;
+    let replacement = format!("{}{}{}", &original[..start], mapping, &original[end..]);
+    fs::write(&config_path, replacement).unwrap();
+    let mut pixels = vec![0; 16 * 16 * 3];
+    pixels[0..3].copy_from_slice(&[0, 1, 0]);
+    fixture.write_label(&pixels);
+    let result = fixture.run("prepare-labels");
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let cache = gdal::Dataset::open(fixture.0.join(".work/labels/scene.class.tif")).unwrap();
+    assert_eq!(
+        cache.rasterband(1).unwrap().band_type(),
+        gdal::raster::GdalDataType::UInt16
+    );
+    let values = cache
+        .rasterband(1)
+        .unwrap()
+        .read_as::<u16>((0, 0), (16, 16), (16, 16), None)
+        .unwrap();
+    assert_eq!(values.data()[0], 256);
+    assert!(values.data()[1..].iter().all(|value| *value == 0));
+}
+
+#[test]
+fn broken_png_does_not_publish_cache() {
+    let fixture = Fixture::new();
+    let path = fixture.0.join("labels/scene.png");
+    let mut bytes = fs::read(&path).unwrap();
+    bytes.truncate(bytes.len() / 2);
+    fs::write(&path, bytes).unwrap();
+    let result = fixture.run("prepare-labels");
+    assert!(!result.status.success());
+    assert!(!fixture.0.join(".work/labels/scene.class.tif").exists());
+    assert!(!fixture.0.join(".work/labels/scene.class.json").exists());
+}
+
+#[test]
+fn scan_streams_candidates_with_exact_threshold_and_stable_units() {
+    let fixture = Fixture::new();
+    let mut pixels = vec![0; 16 * 16 * 3];
+    for y in 0..16 {
+        for x in 0..16 {
+            if (x + y) % 2 == 0 {
+                pixels[(y * 16 + x) * 3] = 255;
+            }
+        }
+    }
+    fixture.write_label(&pixels);
+    let config_path = fixture.0.join("config.toml");
+    let original = fs::read_to_string(&config_path).unwrap();
+    let configured = original
+        .replace(
+            "[patch]\nmin_valid_ratio = 0.2",
+            "[patch]\nwidth = 4\nheight = 4\nstride_x = 4\nstride_y = 4\nmin_valid_ratio = 0.5",
+        )
+        .replace(
+            "[spatial]\n",
+            "[spatial]\nunit_width = 8\nunit_height = 8\n",
+        );
+    fs::write(&config_path, &configured).unwrap();
+    let first = fixture.run("scan");
+    assert!(
+        first.status.success(),
+        "{}",
+        String::from_utf8_lossy(&first.stderr)
+    );
+    let summary_path = fixture.0.join(".work/scan.json");
+    let candidates_path = fixture.0.join(".work/candidates.jsonl");
+    let units_path = fixture.0.join(".work/spatial_units.jsonl");
+    let summary: Value = serde_json::from_slice(&fs::read(&summary_path).unwrap()).unwrap();
+    assert_eq!(summary["candidate_count"], 16);
+    assert_eq!(summary["accepted_candidate_count"], 16);
+    assert_eq!(summary["unit_count"], 4);
+    let candidates = fs::read(&candidates_path).unwrap();
+    let units = fs::read(&units_path).unwrap();
+    let records: Vec<Value> = candidates
+        .split(|byte| *byte == b'\n')
+        .filter(|line| !line.is_empty())
+        .map(|line| serde_json::from_slice(line).unwrap())
+        .collect();
+    assert_eq!(records.len(), 16);
+    assert!(
+        records
+            .iter()
+            .all(|record| record["valid_ratio"] == 0.5 && record["status"] == "ACCEPTED")
+    );
+    assert!(
+        records
+            .iter()
+            .all(|record| record["class_histogram"] == serde_json::json!([8, 8]))
+    );
+    assert_eq!(records[0]["pixel_x"], 0);
+    assert_eq!(records[0]["pixel_y"], 0);
+    let unit_records: Vec<Value> = units
+        .split(|byte| *byte == b'\n')
+        .filter(|line| !line.is_empty())
+        .map(|line| serde_json::from_slice(line).unwrap())
+        .collect();
+    assert!(
+        unit_records
+            .iter()
+            .all(|unit| unit["accepted_candidate_count"] == 4
+                && unit["class_histogram"] == serde_json::json!([32, 32]))
+    );
+    let second = fixture.run_with_log("scan", Some("debug"));
+    assert!(second.status.success());
+    assert!(String::from_utf8_lossy(&second.stderr).contains("candidate inspected"));
+    assert_eq!(second.stdout, first.stdout);
+    assert_eq!(fs::read(&candidates_path).unwrap(), candidates);
+    assert_eq!(fs::read(&units_path).unwrap(), units);
+
+    fs::write(
+        &config_path,
+        configured.replace("min_valid_ratio = 0.5", "min_valid_ratio = 0.5001"),
+    )
+    .unwrap();
+    let rejected = fixture.run("scan");
+    assert!(rejected.status.success());
+    let rejected_summary: Value =
+        serde_json::from_slice(&fs::read(&summary_path).unwrap()).unwrap();
+    assert_eq!(rejected_summary["accepted_candidate_count"], 0);
+    let rejected_record: Value = serde_json::from_slice(
+        fs::read(&candidates_path)
+            .unwrap()
+            .split(|byte| *byte == b'\n')
+            .next()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        rejected_record["class_histogram"],
+        serde_json::json!([8, 8])
+    );
+    assert_eq!(rejected_record["status"], "REJECTED_LOW_VALID_RATIO");
+
+    let partial = original
+        .replace(
+            "[patch]\nmin_valid_ratio = 0.2",
+            "[patch]\nwidth = 6\nheight = 6\nstride_x = 6\nstride_y = 6\nmin_valid_ratio = 0.5",
+        )
+        .replace(
+            "[spatial]\n",
+            "[spatial]\nunit_width = 12\nunit_height = 12\n",
+        );
+    fs::write(&config_path, partial).unwrap();
+    let partial_result = fixture.run("scan");
+    assert!(
+        partial_result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&partial_result.stderr)
+    );
+    let partial_summary: Value = serde_json::from_slice(&fs::read(&summary_path).unwrap()).unwrap();
+    assert_eq!(partial_summary["candidate_count"], 4);
+    assert_eq!(partial_summary["unit_count"], 1);
+
+    fs::write(&config_path, &configured).unwrap();
+    fixture.write_label(&[255, 0, 0].repeat(16 * 16));
+    let full = fixture.run("scan");
+    assert!(full.status.success());
+    let full_summary: Value = serde_json::from_slice(&fs::read(&summary_path).unwrap()).unwrap();
+    assert_eq!(full_summary["accepted_candidate_count"], 16);
+    fixture.write_label(&vec![0; 16 * 16 * 3]);
+    let empty = fixture.run("scan");
+    assert!(empty.status.success());
+    let empty_summary: Value = serde_json::from_slice(&fs::read(&summary_path).unwrap()).unwrap();
+    assert_eq!(empty_summary["accepted_candidate_count"], 0);
+}
+
+#[test]
+fn plan_is_deterministic_and_rejects_cross_split_boundaries() {
+    let fixture = Fixture::with_size(128);
+    fixture.write_label_with_size(128, &[255, 0, 0].repeat(128 * 128));
+    let config_path = fixture.0.join("config.toml");
+    let original = fs::read_to_string(&config_path).unwrap();
+    let configured = original
+        .replace(
+            "[patch]\nmin_valid_ratio = 0.2",
+            "[patch]\nwidth = 4\nheight = 4\nstride_x = 4\nstride_y = 4\nmin_valid_ratio = 0.5",
+        )
+        .replace(
+            "[spatial]\n",
+            "[spatial]\nunit_width = 16\nunit_height = 16\n",
+        )
+        .replace("value = 10.0", "value = 0.0");
+    fs::write(&config_path, &configured).unwrap();
+    assert!(fixture.run("scan").status.success());
+    let first = fixture.run("plan");
+    assert!(
+        first.status.success(),
+        "{}",
+        String::from_utf8_lossy(&first.stderr)
+    );
+    let work = fixture.0.join(".work");
+    let plan_bytes = fs::read(work.join("extraction_plan.jsonl")).unwrap();
+    let rejection_bytes = fs::read(work.join("plan_rejections.jsonl")).unwrap();
+    let summary: Value =
+        serde_json::from_slice(&fs::read(work.join("plan.json")).unwrap()).unwrap();
+    assert_eq!(summary["assignments"].as_array().unwrap().len(), 64);
+    assert_eq!(
+        summary["task_count"].as_u64().unwrap() + summary["rejected_count"].as_u64().unwrap(),
+        1024
+    );
+    assert!(
+        summary["split_counts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|count| count.as_u64().unwrap() > 0)
+    );
+    assert!(String::from_utf8_lossy(&rejection_bytes).contains("REJECTED_CROSS_SPLIT_BOUNDARY"));
+    let tasks: Vec<Value> = plan_bytes
+        .split(|byte| *byte == b'\n')
+        .filter(|line| !line.is_empty())
+        .map(|line| serde_json::from_slice(line).unwrap())
+        .collect();
+    assert_eq!(
+        tasks.len(),
+        summary["task_count"].as_u64().unwrap() as usize
+    );
+    assert!(tasks.iter().all(|task| {
+        task["output_image_path"]
+            .as_str()
+            .unwrap()
+            .ends_with(".tif")
+    }));
+    for _ in 0..2 {
+        assert!(fixture.run("plan").status.success());
+        assert_eq!(
+            fs::read(work.join("extraction_plan.jsonl")).unwrap(),
+            plan_bytes
+        );
+        assert_eq!(
+            fs::read(work.join("plan_rejections.jsonl")).unwrap(),
+            rejection_bytes
+        );
+    }
+    fs::write(
+        &config_path,
+        configured.replace("value = 0.0", "value = 4.5"),
+    )
+    .unwrap();
+    assert!(fixture.run("scan").status.success());
+    let guarded = fixture.run("plan");
+    assert!(
+        guarded.status.success(),
+        "{}",
+        String::from_utf8_lossy(&guarded.stderr)
+    );
+    let guarded_summary: Value =
+        serde_json::from_slice(&fs::read(work.join("plan.json")).unwrap()).unwrap();
+    assert!(
+        guarded_summary["task_count"].as_u64().unwrap() < summary["task_count"].as_u64().unwrap()
+    );
+    assert!(
+        String::from_utf8_lossy(&fs::read(work.join("plan_rejections.jsonl")).unwrap())
+            .contains("REJECTED_GUARD_BAND")
+    );
+
+    fs::write(
+        &config_path,
+        configured.replace("value = 0.0", "value = 100.0"),
+    )
+    .unwrap();
+    assert!(fixture.run("scan").status.success());
+    let no_safe_patch = fixture.run("plan");
+    assert!(!no_safe_patch.status.success());
+    assert!(String::from_utf8_lossy(&no_safe_patch.stderr).contains("no usable patches"));
+
+    fs::write(
+        &config_path,
+        configured.replace("unit = \"meters\"", "unit = \"pixels\""),
+    )
+    .unwrap();
+    assert!(fixture.run("scan").status.success());
+    let pixel_guard = fixture.run("plan");
+    assert!(
+        pixel_guard.status.success(),
+        "{}",
+        String::from_utf8_lossy(&pixel_guard.stderr)
+    );
+
+    fs::write(&config_path, &configured).unwrap();
+    assert!(fixture.run("scan").status.success());
+    assert!(fixture.run("plan").status.success());
+    let mut tampered = fs::read(work.join("candidates.jsonl")).unwrap();
+    tampered.extend_from_slice(b"{}\n");
+    fs::write(work.join("candidates.jsonl"), tampered).unwrap();
+    let failed = fixture.run("plan");
+    assert!(!failed.status.success());
+    assert!(String::from_utf8_lossy(&failed.stderr).contains("hash mismatch"));
+    assert_eq!(
+        fs::read(work.join("extraction_plan.jsonl")).unwrap(),
+        plan_bytes
+    );
+}
+
+#[test]
+fn extract_writes_verified_pixels_nodata_rejections_and_parquet_manifest() {
+    use arrow_array::{Array, Float64Array, StringArray, UInt32Array};
+    use gdal::raster::Buffer;
+    use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
+
+    let fixture = Fixture::with_size(64);
+    fixture.write_label_with_size(64, &[255, 0, 0].repeat(64 * 64));
+    let config_path = fixture.0.join("config.toml");
+    let config = fs::read_to_string(&config_path)
+        .unwrap()
+        .replace(
+            "[patch]\nmin_valid_ratio = 0.2",
+            "[patch]\nwidth = 8\nheight = 8\nstride_x = 8\nstride_y = 8\nmin_valid_ratio = 0.5",
+        )
+        .replace(
+            "[spatial]\n",
+            "[spatial]\nunit_width = 32\nunit_height = 32\n",
+        )
+        .replace("value = 10.0", "value = 0.0");
+    fs::write(&config_path, config).unwrap();
+
+    let source_path = fixture.0.join("images/scene.tif");
+    let driver = DriverManager::get_driver_by_name("GTiff").unwrap();
+    let mut source = driver
+        .create_with_band_type::<u16, _>(&source_path, 64, 64, 3)
+        .unwrap();
+    source
+        .set_geo_transform(&[500_000.0, 1.0, 0.125, 1_000_000.0, 0.25, -1.0])
+        .unwrap();
+    source
+        .set_spatial_ref(&SpatialRef::from_epsg(32633).unwrap())
+        .unwrap();
+    for index in 1..=3 {
+        let mut pixels = vec![index as u16 * 1000 + 7; 64 * 64];
+        if index == 1 {
+            for y in 0..8 {
+                for x in 0..8 {
+                    pixels[y * 64 + x] = 0;
+                }
+            }
+        }
+        let mut band = source.rasterband(index).unwrap();
+        band.write((0, 0), (64, 64), &mut Buffer::new((64, 64), pixels))
+            .unwrap();
+        if index == 1 {
+            band.set_no_data_value(Some(0.0)).unwrap();
+        }
+    }
+    drop(source);
+    assert!(fixture.run("scan").status.success());
+    let planned = fixture.run("plan");
+    assert!(
+        planned.status.success(),
+        "{}",
+        String::from_utf8_lossy(&planned.stderr)
+    );
+    let plan_path = fixture.0.join(".work/extraction_plan.jsonl");
+    let plan_bytes = fs::read(&plan_path).unwrap();
+    let mut altered = plan_bytes.clone();
+    altered.extend_from_slice(b"{}\n");
+    fs::write(&plan_path, altered).unwrap();
+    let tampered = fixture.run("extract");
+    assert!(!tampered.status.success());
+    assert!(String::from_utf8_lossy(&tampered.stderr).contains("hash mismatch"));
+    assert!(!fixture.0.join("output").exists());
+    fs::write(&plan_path, plan_bytes).unwrap();
+    let output = fixture.run("extract");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let validated = fixture.run("validate-base");
+    assert!(
+        validated.status.success(),
+        "{}",
+        String::from_utf8_lossy(&validated.stderr)
+    );
+    let root = fixture.0.join("output");
+    let stats: Value =
+        serde_json::from_slice(&fs::read(root.join("metadata/stats.json")).unwrap()).unwrap();
+    assert_eq!(stats["rejected_nodata_count"], 1);
+    assert!(stats["completed_count"].as_u64().unwrap() > 0);
+    let parquet = fs::File::open(root.join("metadata/manifest.parquet")).unwrap();
+    let reader = ParquetRecordBatchReaderBuilder::try_new(parquet)
+        .unwrap()
+        .build()
+        .unwrap();
+    let mut completed = 0;
+    let mut rejected = 0;
+    let mut first_completed_path = None;
+    let source = gdal::Dataset::open(&source_path).unwrap();
+    for batch in reader {
+        let batch = batch.unwrap();
+        let status = batch
+            .column_by_name("status")
+            .unwrap()
+            .as_any()
+            .downcast_ref::<StringArray>()
+            .unwrap();
+        let x = batch
+            .column_by_name("pixel_x")
+            .unwrap()
+            .as_any()
+            .downcast_ref::<UInt32Array>()
+            .unwrap();
+        let y = batch
+            .column_by_name("pixel_y")
+            .unwrap()
+            .as_any()
+            .downcast_ref::<UInt32Array>()
+            .unwrap();
+        let image_path = batch
+            .column_by_name("image_path")
+            .unwrap()
+            .as_any()
+            .downcast_ref::<StringArray>()
+            .unwrap();
+        let nodata = batch
+            .column_by_name("image_nodata_ratio")
+            .unwrap()
+            .as_any()
+            .downcast_ref::<Float64Array>()
+            .unwrap();
+        for i in 0..batch.num_rows() {
+            if status.value(i) == "REJECTED" {
+                rejected += 1;
+                assert_eq!((x.value(i), y.value(i)), (0, 0));
+                assert_eq!(nodata.value(i), 1.0);
+                assert!(
+                    image_path.is_null(i),
+                    "status={} path={} schema={:?}",
+                    status.value(i),
+                    image_path.value(i),
+                    batch.schema()
+                );
+            } else {
+                completed += 1;
+                if first_completed_path.is_none() {
+                    first_completed_path = Some(root.join(image_path.value(i)));
+                }
+                let patch = gdal::Dataset::open(root.join(image_path.value(i))).unwrap();
+                assert_eq!(patch.raster_size(), (8, 8));
+                assert_eq!(patch.raster_count(), 3);
+                assert_eq!(
+                    patch.rasterband(1).unwrap().band_type(),
+                    gdal::raster::GdalDataType::UInt16
+                );
+                let original = source
+                    .rasterband(2)
+                    .unwrap()
+                    .read_as::<u16>(
+                        (x.value(i) as isize, y.value(i) as isize),
+                        (8, 8),
+                        (8, 8),
+                        None,
+                    )
+                    .unwrap();
+                let actual = patch
+                    .rasterband(2)
+                    .unwrap()
+                    .read_as::<u16>((0, 0), (8, 8), (8, 8), None)
+                    .unwrap();
+                assert_eq!(original.data(), actual.data());
+            }
+        }
+    }
+    assert_eq!(completed as u64, stats["completed_count"].as_u64().unwrap());
+    assert_eq!(rejected, 1);
+    let repeated = fixture.run("extract");
+    assert!(!repeated.status.success());
+    assert!(String::from_utf8_lossy(&repeated.stderr).contains("refusing to overwrite"));
+    let patch_path = first_completed_path.unwrap();
+    let mut patch = gdal::Dataset::open_ex(
+        &patch_path,
+        gdal::DatasetOptions {
+            open_flags: gdal::GdalOpenFlags::GDAL_OF_UPDATE | gdal::GdalOpenFlags::GDAL_OF_RASTER,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    patch
+        .rasterband(2)
+        .unwrap()
+        .write((0, 0), (1, 1), &mut Buffer::new((1, 1), vec![9999u16]))
+        .unwrap();
+    patch.flush_cache().unwrap();
+    drop(patch);
+    let altered = fixture.run_with_log("validate-base", Some("error"));
+    assert_eq!(altered.status.code(), Some(1));
+    let error_logs = String::from_utf8_lossy(&altered.stderr);
+    let patch_error = error_logs
+        .lines()
+        .find(|line| line.contains("VALIDATION_PATCH_FAILED"))
+        .unwrap();
+    for field in [
+        "run_id=",
+        "stage=\"validate-base\"",
+        "scene_id=scene",
+        "patch_id=",
+        "image pixel mismatch",
+    ] {
+        assert!(
+            patch_error.contains(field),
+            "missing {field}: {patch_error}"
+        );
+    }
+    assert!(!error_logs.contains("INFO"));
+    fs::remove_file(&patch_path).unwrap();
+    let missing = fixture.run("validate-base");
+    assert!(!missing.status.success());
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("open image patch"));
+}
+
+#[test]
+fn extract_preserves_common_image_dtypes_and_source_block_layouts() {
+    use gdal::raster::{Buffer, GdalType, RasterCreationOptions};
+    fn check<T: GdalType + Copy + PartialEq + std::fmt::Debug>(value: T, tiled: bool) {
+        let fixture = Fixture::with_size(64);
+        fixture.write_label_with_size(64, &[255, 0, 0].repeat(64 * 64));
+        let config_path = fixture.0.join("config.toml");
+        let config = fs::read_to_string(&config_path)
+            .unwrap()
+            .replace(
+                "[patch]\nmin_valid_ratio = 0.2",
+                "[patch]\nwidth = 8\nheight = 8\nstride_x = 8\nstride_y = 8\nmin_valid_ratio = 0.5",
+            )
+            .replace(
+                "[spatial]\n",
+                "[spatial]\nunit_width = 32\nunit_height = 32\n",
+            )
+            .replace("value = 10.0", "value = 0.0");
+        fs::write(&config_path, config).unwrap();
+        let driver = DriverManager::get_driver_by_name("GTiff").unwrap();
+        let opts = if tiled {
+            RasterCreationOptions::from_iter(["TILED=YES", "BLOCKXSIZE=16", "BLOCKYSIZE=16"])
+        } else {
+            RasterCreationOptions::from_iter(["TILED=NO"])
+        };
+        let mut source = driver
+            .create_with_band_type_with_options::<T, _>(
+                fixture.0.join("images/scene.tif"),
+                64,
+                64,
+                2,
+                &opts,
+            )
+            .unwrap();
+        source
+            .set_geo_transform(&[500_000.0, 1.0, 0.0, 1_000_000.0, 0.0, -1.0])
+            .unwrap();
+        source
+            .set_spatial_ref(&SpatialRef::from_epsg(32633).unwrap())
+            .unwrap();
+        for index in 1..=2 {
+            source
+                .rasterband(index)
+                .unwrap()
+                .write(
+                    (0, 0),
+                    (64, 64),
+                    &mut Buffer::new((64, 64), vec![value; 64 * 64]),
+                )
+                .unwrap();
+            if T::datatype() == gdal::raster::GdalDataType::UInt64 {
+                source
+                    .rasterband(index)
+                    .unwrap()
+                    .set_no_data_value_u64(Some(9_007_199_254_741_119))
+                    .unwrap();
+            }
+        }
+        drop(source);
+        assert!(fixture.run("scan").status.success());
+        let plan = fixture.run("plan");
+        assert!(
+            plan.status.success(),
+            "{}",
+            String::from_utf8_lossy(&plan.stderr)
+        );
+        let extracted = fixture.run("extract");
+        assert!(
+            extracted.status.success(),
+            "{}",
+            String::from_utf8_lossy(&extracted.stderr)
+        );
+        let first = fs::read_to_string(fixture.0.join(".work/extraction_plan.jsonl")).unwrap();
+        let task: Value = serde_json::from_str(first.lines().next().unwrap()).unwrap();
+        let patch = gdal::Dataset::open(
+            fixture
+                .0
+                .join("output")
+                .join(task["output_image_path"].as_str().unwrap()),
+        )
+        .unwrap();
+        assert_eq!(patch.rasterband(1).unwrap().band_type(), T::datatype());
+        assert_eq!(patch.raster_count(), 2);
+        assert!(
+            patch
+                .rasterband(2)
+                .unwrap()
+                .read_as::<T>((0, 0), (8, 8), (8, 8), None)
+                .unwrap()
+                .data()
+                .iter()
+                .all(|pixel| *pixel == value)
+        );
+    }
+    check::<u8>(11, false);
+    check::<u16>(511, true);
+    check::<i16>(-211, false);
+    check::<u32>(1_000_211, true);
+    check::<f32>(1.25, true);
+    check::<u64>(9_007_199_254_741_113, true);
+}
+
+#[test]
+fn extract_counts_and_preserves_internal_dataset_mask() {
+    use gdal::raster::Buffer;
+    let fixture = Fixture::with_size(64);
+    fixture.write_label_with_size(64, &[255, 0, 0].repeat(64 * 64));
+    let config_path = fixture.0.join("config.toml");
+    let config = fs::read_to_string(&config_path)
+        .unwrap()
+        .replace(
+            "[patch]\nmin_valid_ratio = 0.2",
+            "[patch]\nwidth = 8\nheight = 8\nstride_x = 8\nstride_y = 8\nmin_valid_ratio = 0.5",
+        )
+        .replace(
+            "[spatial]\n",
+            "[spatial]\nunit_width = 32\nunit_height = 32\n",
+        )
+        .replace("value = 10.0", "value = 0.0");
+    fs::write(&config_path, config).unwrap();
+    let image_path = fixture.0.join("images/scene.tif");
+    let driver = DriverManager::get_driver_by_name("GTiff").unwrap();
+    let mut source = driver
+        .create_with_band_type::<u8, _>(&image_path, 64, 64, 1)
+        .unwrap();
+    source
+        .set_geo_transform(&[500_000.0, 1.0, 0.0, 1_000_000.0, 0.0, -1.0])
+        .unwrap();
+    source
+        .set_spatial_ref(&SpatialRef::from_epsg(32633).unwrap())
+        .unwrap();
+    source
+        .rasterband(1)
+        .unwrap()
+        .write(
+            (0, 0),
+            (64, 64),
+            &mut Buffer::new((64, 64), vec![5u8; 64 * 64]),
+        )
+        .unwrap();
+    gdal::config::set_thread_local_config_option("GDAL_TIFF_INTERNAL_MASK", "YES").unwrap();
+    source
+        .rasterband(1)
+        .unwrap()
+        .create_mask_band(true)
+        .unwrap();
+    gdal::config::clear_thread_local_config_option("GDAL_TIFF_INTERNAL_MASK").unwrap();
+    let mut mask = vec![255u8; 64 * 64];
+    for y in 0..8 {
+        for x in 0..8 {
+            mask[y * 64 + x] = 0;
+        }
+    }
+    source
+        .rasterband(1)
+        .unwrap()
+        .open_mask_band()
+        .unwrap()
+        .write((0, 0), (64, 64), &mut Buffer::new((64, 64), mask))
+        .unwrap();
+    drop(source);
+    assert!(!image_path.with_extension("tif.msk").exists());
+    assert!(fixture.run("scan").status.success());
+    assert!(fixture.run("plan").status.success());
+    let output = fixture.run("extract");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let validated = fixture.run("validate-base");
+    assert!(
+        validated.status.success(),
+        "{}",
+        String::from_utf8_lossy(&validated.stderr)
+    );
+    let stats: Value =
+        serde_json::from_slice(&fs::read(fixture.0.join("output/metadata/stats.json")).unwrap())
+            .unwrap();
+    assert_eq!(stats["rejected_nodata_count"], 1);
+    let plan = fs::read_to_string(fixture.0.join(".work/extraction_plan.jsonl")).unwrap();
+    let accepted: Value = plan
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .find(|task| task["pixel_x"] != 0 || task["pixel_y"] != 0)
+        .unwrap();
+    let patch_path = fixture
+        .0
+        .join("output")
+        .join(accepted["output_image_path"].as_str().unwrap());
+    let patch = gdal::Dataset::open(&patch_path).unwrap();
+    assert!(
+        patch
+            .rasterband(1)
+            .unwrap()
+            .mask_flags()
+            .unwrap()
+            .is_per_dataset()
+    );
+    assert!(!patch_path.with_extension("tif.msk").exists());
+}
+
+#[test]
+fn run_closes_serial_pipeline_on_2048_fixture() {
+    let fixture = Fixture::with_size(2048);
+    fixture.write_label_with_size(2048, &[255, 0, 0].repeat(2048 * 2048));
+    let config_path = fixture.0.join("config.toml");
+    let configured = fs::read_to_string(&config_path).unwrap()
+        .replace(
+            "[patch]\nmin_valid_ratio = 0.2",
+            "[patch]\nwidth = 256\nheight = 256\nstride_x = 256\nstride_y = 256\nmin_valid_ratio = 0.5",
+        )
+        .replace("[spatial]\n", "[spatial]\nunit_width = 512\nunit_height = 512\n")
+        .replace("value = 10.0", "value = 0.0");
+    fs::write(&config_path, configured).unwrap();
+    let run = fixture.run("run");
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let logs = String::from_utf8_lossy(&run.stderr);
+    for stage in [
+        "discover",
+        "prepare-labels",
+        "scan",
+        "plan",
+        "extract",
+        "validate-base",
+    ] {
+        assert!(
+            logs.contains(&format!("stage=\"{stage}\"")),
+            "missing stage {stage}: {logs}"
+        );
+    }
+    assert!(logs.contains("elapsed_ms="));
+    assert!(!logs.contains("patch processed"));
+    assert!(!logs.contains("patch validated"));
+    let run_ids: std::collections::BTreeSet<_> = logs
+        .lines()
+        .filter_map(|line| line.split("run_id=").nth(1)?.split_whitespace().next())
+        .collect();
+    assert_eq!(run_ids.len(), 1);
+    assert!(fixture.0.join(".work/scenes.json").exists());
+    let validation = fixture.run("validate");
+    assert!(
+        validation.status.success(),
+        "{}",
+        String::from_utf8_lossy(&validation.stderr)
+    );
+    let stats = fixture.run("stats");
+    assert!(
+        stats.status.success(),
+        "{}",
+        String::from_utf8_lossy(&stats.stderr)
+    );
+    assert!(run.stdout.is_empty());
+    assert!(validation.stdout.is_empty());
+    assert!(stats.stdout.is_empty());
+    let payload: Value =
+        serde_json::from_slice(&fs::read(fixture.0.join("output/metadata/stats.json")).unwrap())
+            .unwrap();
+    let stats_logs = String::from_utf8_lossy(&stats.stderr);
+    assert!(stats_logs.contains("dataset statistics"));
+    assert!(stats_logs.contains(&format!("stats={payload}")));
+    assert!(payload["completed_count"].as_u64().unwrap() > 0);
+    assert!(
+        payload["split_counts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|count| count.as_u64().unwrap() > 0)
+    );
+    let run_info: Value =
+        serde_json::from_slice(&fs::read(fixture.0.join("output/metadata/run.json")).unwrap())
+            .unwrap();
+    assert_eq!(run_info["schema_version"], 1);
+    assert!(run_info.get("elapsed_ms").is_none());
+    assert!(run_info.get("peak_rss_kb").is_none());
+    let stats_path = fixture.0.join("output/metadata/stats.json");
+    let mut tampered: Value = serde_json::from_slice(&fs::read(&stats_path).unwrap()).unwrap();
+    tampered["class_histogram"][1] = 0.into();
+    fs::write(&stats_path, serde_json::to_vec(&tampered).unwrap()).unwrap();
+    let rejected = fixture.run("validate");
+    assert!(!rejected.status.success());
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("stats.json"));
+}
+
+#[test]
+fn default_4096_spatial_grid_groups_full_width_fixture() {
+    let fixture = Fixture::new();
+    let driver = DriverManager::get_driver_by_name("GTiff").unwrap();
+    let mut image = driver
+        .create_with_band_type::<u8, _>(fixture.0.join("images/scene.tif"), 4096, 512, 1)
+        .unwrap();
+    image
+        .set_geo_transform(&[500_000.0, 1.0, 0.0, 1_000_000.0, 0.0, -1.0])
+        .unwrap();
+    image
+        .set_spatial_ref(&SpatialRef::from_epsg(32633).unwrap())
+        .unwrap();
+    drop(image);
+    let mut encoder = png::Encoder::new(
+        fs::File::create(fixture.0.join("labels/scene.png")).unwrap(),
+        4096,
+        512,
+    );
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder
+        .write_header()
+        .unwrap()
+        .write_image_data(&[255, 0, 0].repeat(4096 * 512))
+        .unwrap();
+    let scan = fixture.run("scan");
+    assert!(
+        scan.status.success(),
+        "{}",
+        String::from_utf8_lossy(&scan.stderr)
+    );
+    let summary: Value =
+        serde_json::from_slice(&fs::read(fixture.0.join(".work/scan.json")).unwrap()).unwrap();
+    assert_eq!(summary["candidate_count"], 8);
+    assert_eq!(summary["unit_count"], 1);
+    let unit: Value = serde_json::from_str(
+        fs::read_to_string(fixture.0.join(".work/spatial_units.jsonl"))
+            .unwrap()
+            .lines()
+            .next()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(unit["width"], 4096);
+    assert_eq!(unit["height"], 512);
+}
+
+#[test]
+fn extract_refuses_dataset_when_nodata_removes_an_entire_split() {
+    let fixture = Fixture::with_size(64);
+    fixture.write_label_with_size(64, &[255, 0, 0].repeat(64 * 64));
+    let config_path = fixture.0.join("config.toml");
+    let configured = fs::read_to_string(&config_path)
+        .unwrap()
+        .replace(
+            "[patch]\nmin_valid_ratio = 0.2",
+            "[patch]\nwidth = 8\nheight = 8\nstride_x = 8\nstride_y = 8\nmin_valid_ratio = 0.5",
+        )
+        .replace(
+            "[spatial]\n",
+            "[spatial]\nunit_width = 32\nunit_height = 32\n",
+        )
+        .replace("value = 10.0", "value = 0.0");
+    fs::write(&config_path, configured).unwrap();
+    let image_path = fixture.0.join("images/scene.tif");
+    let mut image = gdal::Dataset::open_ex(
+        &image_path,
+        gdal::DatasetOptions {
+            open_flags: gdal::GdalOpenFlags::GDAL_OF_UPDATE | gdal::GdalOpenFlags::GDAL_OF_RASTER,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    image
+        .rasterband(1)
+        .unwrap()
+        .set_no_data_value(Some(0.0))
+        .unwrap();
+    image.flush_cache().unwrap();
+    drop(image);
+    assert!(fixture.run("scan").status.success());
+    assert!(fixture.run("plan").status.success());
+    let extracted = fixture.run("extract");
+    assert!(!extracted.status.success());
+    assert!(String::from_utf8_lossy(&extracted.stderr).contains("no delivered patches"));
+    assert!(!fixture.0.join("output").exists());
+}
+
+#[test]
+fn validate_cli_rejects_cross_split_overlap_from_delivered_patches() {
+    use sha2::{Digest, Sha256};
+    let fixture = Fixture::with_size(64);
+    fixture.write_label_with_size(64, &[255, 0, 0].repeat(64 * 64));
+    let config_path = fixture.0.join("config.toml");
+    let configured = fs::read_to_string(&config_path)
+        .unwrap()
+        .replace(
+            "[patch]\nmin_valid_ratio = 0.2",
+            "[patch]\nwidth = 8\nheight = 8\nstride_x = 8\nstride_y = 8\nmin_valid_ratio = 0.5",
+        )
+        .replace(
+            "[spatial]\n",
+            "[spatial]\nunit_width = 32\nunit_height = 32\n",
+        )
+        .replace("value = 10.0", "value = 0.0");
+    fs::write(&config_path, configured).unwrap();
+    assert!(fixture.run("scan").status.success());
+    assert!(fixture.run("plan").status.success());
+    let plan_path = fixture.0.join(".work/extraction_plan.jsonl");
+    let summary_path = fixture.0.join(".work/plan.json");
+    let mut tasks: Vec<Value> = fs::read_to_string(&plan_path)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let moved_unit = tasks.iter().find(|task| task["split"] == "train").unwrap()["spatial_unit_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(
+        tasks
+            .iter()
+            .any(|task| task["split"] == "train" && task["spatial_unit_id"] != moved_unit)
+    );
+    for task in &mut tasks {
+        if task["spatial_unit_id"] == moved_unit {
+            task["split"] = "val".into();
+            for field in ["output_image_path", "output_label_path"] {
+                task[field] = task[field]
+                    .as_str()
+                    .unwrap()
+                    .replacen("train/", "val/", 1)
+                    .into();
+            }
+        }
+    }
+    let mut bytes = Vec::new();
+    for task in &tasks {
+        bytes.extend_from_slice(&serde_json::to_vec(task).unwrap());
+        bytes.push(b'\n');
+    }
+    fs::write(&plan_path, &bytes).unwrap();
+    let mut summary: Value = serde_json::from_slice(&fs::read(&summary_path).unwrap()).unwrap();
+    summary["plan_sha256"] = format!("{:x}", Sha256::digest(&bytes)).into();
+    let mut counts = [0u64; 3];
+    for task in &tasks {
+        counts[match task["split"].as_str().unwrap() {
+            "train" => 0,
+            "val" => 1,
+            _ => 2,
+        }] += 1;
+    }
+    summary["split_counts"] = serde_json::json!(counts);
+    for assignment in summary["assignments"].as_array_mut().unwrap() {
+        if assignment["spatial_unit_id"] == moved_unit {
+            assignment["split"] = "val".into();
+        }
+    }
+    fs::write(&summary_path, serde_json::to_vec(&summary).unwrap()).unwrap();
+    let extracted = fixture.run("extract");
+    assert!(
+        extracted.status.success(),
+        "{}",
+        String::from_utf8_lossy(&extracted.stderr)
+    );
+    let checked = fixture.run("validate-base");
+    assert!(!checked.status.success());
+    assert!(
+        String::from_utf8_lossy(&checked.stderr).contains("cross-split spatial leakage"),
+        "{}",
+        String::from_utf8_lossy(&checked.stderr)
+    );
+}
+
+#[test]
+fn overlapping_scenes_are_one_assignment_group() {
+    let fixture = Fixture::with_size(64);
+    fixture.write_label_with_size(64, &[255, 0, 0].repeat(64 * 64));
+    let image = gdal::DriverManager::get_driver_by_name("GTiff").unwrap();
+    let mut second = image
+        .create_with_band_type::<u16, _>(fixture.0.join("images/second.tif"), 64, 64, 3)
+        .unwrap();
+    second
+        .set_geo_transform(&[500_000.0, 1.0, 0.0, 1_000_000.0, 0.0, -1.0])
+        .unwrap();
+    second
+        .set_spatial_ref(&SpatialRef::from_epsg(32633).unwrap())
+        .unwrap();
+    drop(second);
+    let mut encoder = png::Encoder::new(
+        fs::File::create(fixture.0.join("labels/second.png")).unwrap(),
+        64,
+        64,
+    );
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder
+        .write_header()
+        .unwrap()
+        .write_image_data(&[255, 0, 0].repeat(64 * 64))
+        .unwrap();
+    let config_path = fixture.0.join("config.toml");
+    let configured = fs::read_to_string(&config_path)
+        .unwrap()
+        .replace(
+            "[patch]\nmin_valid_ratio = 0.2",
+            "[patch]\nwidth = 4\nheight = 4\nstride_x = 4\nstride_y = 4\nmin_valid_ratio = 0.5",
+        )
+        .replace(
+            "[spatial]\n",
+            "[spatial]\nunit_width = 16\nunit_height = 16\n",
+        );
+    fs::write(&config_path, configured).unwrap();
+    assert!(fixture.run("scan").status.success());
+    let failed = fixture.run("plan");
+    assert!(!failed.status.success());
+    assert!(String::from_utf8_lossy(&failed.stderr).contains("three spatial assignment groups"));
+}
