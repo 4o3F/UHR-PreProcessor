@@ -2,7 +2,7 @@
 
 日期：2026-09-29  
 依据：[PRD Draft v1.1](PRD%20v1.md)，重点对应第 48、49、52、54 节。  
-状态：P1.1～P1.7 的合成数据正确性闭环及 P2.1～P2.3 并行执行/预算/受控汇总已实现；P2.4 工具、真实标签和完整扫描/规划已实施，恢复 G: 测试后单组 tiled 的九组真实提取/Validator/压力对照通过，striped、全量和正式业务参数仍待验收。P3.1～P3.4 的状态/恢复、dry-run/计划统计与严格源指纹已通过受控回归、本地压力及单次进程终止测试；当前 G: 不可见，真实恢复与本步 checksum/统计压力仍 TODO。下一步 P3.5；Phase 1 完整真实业务验收仍待进行。
+状态：P1.1～P1.7 的合成数据正确性闭环及 P2.1～P2.3 并行执行/预算/受控汇总已实现；P2.4 工具、真实标签和完整扫描/规划已实施，恢复 G: 测试后单组 tiled 的九组真实提取/Validator/压力对照通过，striped、全量和正式业务参数仍待验收。P3.1～P3.5 的状态/恢复、dry-run/计划统计与严格源指纹已通过受控回归、本地压力及扩大的进程终止矩阵；当前 G:/F: 原始路径不可见，真实恢复与 checksum/统计压力仍 TODO，Phase 3 出口未全部通过。后续功能步骤为 P4.1 增强规划；Phase 1 完整真实业务验收仍待进行。
 
 ## 1. 已确认范围与仓库现状
 
@@ -33,7 +33,7 @@
 |---|---|---|---|
 | Phase 1 — Correctness First | 串行完整流水线、不可变提取计划、GeoTIFF 输出、Parquet Manifest、独立校验 | AC-01～10、13～16；AC-11 的串行基线 | 合成数据闭环通过；真实数据待验收 |
 | Phase 2 — Parallel Engine | 有限队列、worker 独立句柄、局部性调度、内存预算 | AC-10、11；并行与串行结果一致 | P2.1～P2.3 合成验证通过；P2.4 单组 G: tiled 九组对照通过，其余阶段出口 TODO |
-| Phase 3 — Operational Reliability | SQLite 状态、恢复、重试、完整统计、dry-run、benchmark | AC-12；故障注入和输入变更检查 | P3.1～P3.4 受控验证通过，真实规模验收及 P3.5 TODO |
+| Phase 3 — Operational Reliability | SQLite 状态、恢复、重试、完整统计、dry-run、benchmark | AC-12；故障注入和输入变更检查 | P3.1～P3.5 受控验证通过；真实规模恢复、资源与 checksum/统计压力 TODO |
 | Phase 4 — Augmentation & Advanced Dataset Planning | Train-only 增强、来源校验、增强限额、改进空间规划 | AC-17～21；回归 AC-01～16 | 未开始 |
 
 每个子步骤应交付可验证的行为和必要测试。完成一个阶段后，记录测试证据、限制和下一阶段入口；尚未通过的要求保留 TODO，不能记为完成。
@@ -422,3 +422,12 @@ GDAL 的 [PNG 驱动文档](https://gdal.org/en/stable/drivers/raster/png.html)�
 - 实际验证：87 项全目标测试、Clippy -D warnings、fmt、diff、禁止输出宏检查和 release CLI/examples 构建通过。覆盖 no-patch dry-run、RGB/UInt16 标签和混合波段估算、guard 空 split、日志过滤稳定、损坏 Image 像素块不解码、同 stat 的 Image/Label/sidecar 替换、严格 pipeline/模式变化拒绝与 cache 来源更新。实际 OTLP 核对精确字节/工作量、真实 GDAL 故障 counter 及失败 flush；前阶段恢复/空间/预算回归通过。
 - 最终 release 在本地 3/4/5 波段、UInt16/Byte/Float32/checksum 场景运行 16/64 tasks × 1/2 workers 四组 pressure，对照/Validator/SDK 上界与退出归零全部通过；RSS 65.43～67.08 MiB，增长 672/972 KiB。详见 [P3.4 验证](p3.4-validation.md) 和 [归档](evidence/p3.4-synthetic-benchmark.json)。
 - 限制/TODO：沙箱外 G: 目录仍 ENOENT，没有本步真实 checksum 成本或统计/压力验收；压缩后磁盘体积、设备带宽、单 FIFO 细分占用和增强速率未测量。受控验收不代表 Phase 3/第一版完成。下一步 P3.5 扩大故障恢复矩阵，开始前另行说明计划。
+
+### 2026-10-02：P3.5 扩大的故障恢复矩阵
+
+- 审核过的 P3.4 提交推送 `f956e29`，本地、tracking 和远端 main 引用已核对。实施前说明真实多次中断、精确持久化状态模拟、来源/配置拒绝、模块和验收；本步新增恢复集成测试及文档，没有修改生产恢复策略或引入故障注入参数。
+- 256×256、3-band UInt16/checksum fixture 的 882 tasks 在 1/294/588 个完成项时连续 SIGKILL，workers=1/4/2，最终以 4 workers 恢复。1,176 个有效文件保持字节和 mtime，全部 1,769 个稳定产物与参考输出一致，计划/split 不变、Validator 通过、SQLite integrity/foreign keys 与中断状态对账通过。debug/release 均实测。
+- 八种精确磁盘/数据库状态覆盖首次 attempt 前、半对/临时 TIFF、完整文件对但未提交数据库、FAILED/PLANNED、可读像素/类别/地理参考损坏、残缺 Manifest/stats、已发布 dataset 未登记 run 成功和 nodata SKIPPED 遗留。明确与实际 syscall 间 SIGKILL 区分；损坏项重做、有效项不重写、元数据重新汇总均核对通过。
+- 实际 SIGKILL 后改变 seed 并重新规划，或保持大小/mtime 原位改变源样本，旧 checkpoint 均拒绝复用；上下文 marker 和所有 checkpoint 文件摘要不变。恢复原始配置/来源后继续运行，完整产物对照和 Validator 通过。
+- 实际验证：97 项全目标回归、Clippy -D warnings、fmt/diff/禁止输出宏、release CLI/examples 构建通过；新增十项 release 恢复测试通过。OTLP 沙箱回环端口拒绝后在沙箱外完整重跑退出 0。详情见 [P3.5 验证](p3.5-validation.md) 和 [两种构建的矩阵证据](evidence/p3.5-recovery-matrix.json)。
+- 限制/TODO：G:/F: 原始路径在沙箱外均 ENOENT，没有本步真实规模恢复/RSS/checksum 成本验收；进程 SIGKILL 和精确持久化状态模拟不等于断电或介质故障，Windows 矩阵未验证。Phase 3 及第一版 DoD 不宣称完成；保留各阶段真实数据出口，后续功能步骤为 P4.1，开始前另行说明。

@@ -10,6 +10,10 @@ use serde_json::Value;
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
+#[cfg(unix)]
+#[path = "discover_cli/recovery_matrix.rs"]
+mod recovery_matrix;
+
 #[test]
 fn dry_run_reports_frozen_plan_without_patch_io_and_leaves_tasks_planned() {
     let fixture = Fixture::with_size(64);
