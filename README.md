@@ -6,12 +6,12 @@
 
 ## 当前状态
 
-已完成 P1.1～P1.7 的合成数据闭环，以及 P2.1～P2.3 的连续空间块调度、worker 独立句柄、按字节权重准入和受控 Manifest 汇总。P2.4 已接入真实 GF-2 标签、混合 3/4/5 波段回归与独立压力工具；两个真实大场景已完成全量标签标准化、扫描和规划。恢复 G: 测试后，一组真实 tiled 场景的 64/256/1024 tasks × 1/2/4 workers 九组提取、独立校验和压力对照全部通过；striped、全量与正式业务参数仍待验收。P3.1/P3.2 已加入 SQLite 阶段状态、任务生命周期及有限重试，恢复和增强仍待实施。最多 65,536 条流式计划已验证汇总顺序和受控缓冲上界。
+已完成 P1.1～P1.7 的合成数据闭环，以及 P2.1～P2.3 的连续空间块调度、worker 独立句柄、按字节权重准入和受控 Manifest 汇总。P2.4 已接入真实 GF-2 标签、混合 3/4/5 波段回归与独立压力工具；两个真实大场景已完成全量标签标准化、扫描和规划。恢复 G: 测试后，一组真实 tiled 场景的 64/256/1024 tasks × 1/2/4 workers 九组提取、独立校验和压力对照全部通过；striped、全量与正式业务参数仍待验收。P3.1～P3.3 已加入 SQLite 阶段状态、任务生命周期、有限重试与受控断点恢复，增强仍待实施。最多 65,536 条流式计划已验证汇总顺序和受控缓冲上界。
 
 - [产品需求：PRD Draft v1.1](docs/PRD%20v1.md)
 - [实施计划与阶段验收](docs/implementation-plan.md)
 
-按 PRD 第 52 节推进：正确性闭环、并行引擎、运行可靠性、训练集增强与高级规划。用户曾要求暂缓真实压力测试并继续 Phase 3；**P3.1/P3.2：状态持久化、任务状态转换与有限重试** 已通过回归验证，下一步是 P3.3 恢复前复核与崩溃窗口修复。随后按用户要求补做的单组 G: tiled 压力验证已通过，详见 [实际记录](docs/p2.4-g-direct-validation.md)；P2.4 的其余出口仍为 TODO，每个子步骤均按 [AGENTS.md](AGENTS.md) 说明计划与目标。
+按 PRD 第 52 节推进：正确性闭环、并行引擎、运行可靠性、训练集增强与高级规划。**P3.1～P3.3：状态持久化、任务状态转换、有限重试与恢复复核** 已通过受控回归和实际进程终止测试，下一步是 P3.4 dry-run、计划统计与严格源 checksum。单组 G: tiled 的历史压力验证见 [实际记录](docs/p2.4-g-direct-validation.md)；当前 G: 原始路径不可见，本步真实恢复验证仍为 TODO。P2.4 的其余出口保留，每个子步骤均按 [AGENTS.md](AGENTS.md) 说明计划与目标。
 
 构建需要 Rust 工具链、`pkg-config`、GDAL 和 SQLite 开发库；Ubuntu 可安装 `libgdal-dev gdal-bin libsqlite3-dev`。CI 使用相同系统依赖，SQLite 与 GDAL 共用系统库。
 
@@ -75,7 +75,7 @@ cargo run --locked -- plan --config path/to/config.toml
 cargo run --locked -- extract --config path/to/config.toml
 ```
 
-命令先核对计划哈希与源指纹，再按窗口生成 `output.root` 下的 train/val/test GeoTIFF 和 `metadata/manifest.parquet`、`dataset.json`、`classes.json`、`split.json`、`stats.json`、`run.json`。Image nodata 比例超阈值的任务在 Manifest 中保留 split、状态与原因，输出路径为空。Manifest 的 `class_histogram` 为 JSON 数组字符串；增强字段为空。正式输出目录必须尚不存在，提取失败不会发布整套数据。当前支持单次执行内的有限 patch I/O 重试，尚无崩溃恢复功能；单独执行 `extract` 后应运行 `validate-base`。
+命令先核对计划哈希与源指纹，再按窗口生成 `output.root` 下的 train/val/test GeoTIFF 和 `metadata/manifest.parquet`、`dataset.json`、`classes.json`、`split.json`、`stats.json`、`run.json`。Image nodata 比例超阈值的任务在 Manifest 中保留 split、状态与原因，输出路径为空。Manifest 的 `class_histogram` 为 JSON 数组字符串；增强字段为空。首次输出目录必须不存在，CLI 可自动恢复登记过的 checkpoint 或复核登记过的正式输出；正常失败不发布部分数据。单独执行 `extract` 后应运行 `validate-base`。
 
 在配置中设置提取性能参数，下面使用 4 个 worker，其余参数为默认值；worker 数允许 1～256、默认 1，队列容量允许 1～64：
 
@@ -126,9 +126,17 @@ retry_delay_ms = 25   # 每次重试间隔；允许 0～60000
 
 `scan`/`plan` 导入冻结候选和任务；每次 `extract` 在 `task_runs` 中登记本次计划，`task_attempts` 保留尝试序号、结果及错误。状态经历 PLANNED → RUNNING → COMPLETED/FAILED/SKIPPED，重试从 FAILED 再进入 RUNNING；nodata 过滤记为 SKIPPED，Manifest 保留 REJECTED_IMAGE_NODATA 拒绝原因。新工作目录仅有冻结计划时也记录完整任务执行历史，不补造扫描记录；已有全量 extraction_tasks 同步当前执行状态，冻结任务内容与 split 不改写。线程共享串行状态写入连接，事务锁不覆盖像素读写；提取预算另预留两份 SQLite page cache，共 4 MiB。
 
-阶段文件发布与数据库提交尚非一个原子操作。正常提取失败先等待 workers 退出并清理临时数据集，再将已删除输出对应的完成或活跃任务标为 FAILED；跳过项与尚未开始项保留状态。数据库写入故障或进程崩溃仍可能留下不一致窗口，由 P3.3 实现恢复前复核、RUNNING 修复及工作目录并发保护。配置解析或数据库打开失败只通过 tracing 报告，因为运行记录尚未建立。
+阶段文件发布与数据库提交尚非一个原子操作。正常提取失败先等待 workers 退出并清理临时数据集，再将已删除输出对应的完成或活跃任务标为 FAILED；跳过项与尚未开始项保留状态。CLI 获取工作目录和输出锁后修复崩溃遗留 RUNNING，并通过文件读回复核处理文件/数据库提交错位。配置解析或数据库打开失败只通过 tracing 报告，因为运行记录尚未建立。
 
-库调用不自动持久化；嵌入方可显式使用 `state_store::StateStore`。验收证据和限制见 [P3.1 记录](docs/p3.1-validation.md) 与 [P3.2 记录](docs/p3.2-validation.md)。
+库调用不自动持久化；嵌入方可显式使用 `state_store::StateStore`。验收证据和限制见 [P3.1 记录](docs/p3.1-validation.md)、[P3.2 记录](docs/p3.2-validation.md) 与 [P3.3 记录](docs/p3.3-validation.md)。
+
+## 断点恢复
+
+进程被杀或意外退出后，重新执行同一配置的 `extract`，或重新执行 `run`。CLI 使用输出旁的 `.NAME.extract-context.json` 登记恢复来源，产物写入固定 `.NAME.extract-checkpoint`；工作目录 `.uhr.lock` 和输出旁 `.NAME.uhr.lock` 防止并发改写，锁文件保留且进程退出后由 OS 释放锁。
+
+恢复先核对配置、源指纹和冻结计划，逐对读取已写 patch 的像素、波段/dtype、地理参考与 mask；有效文件不重写，半写、缺失和损坏项重做，Manifest 和统计按计划重建。既有正式输出也必须有匹配登记才可复核，复核期间会暂时移入 checkpoint。来源变化、无登记输出、冲突目录或 symlink 会被拒绝，不自动接管旧版数据集。正常失败仍清理本次 checkpoint，进程中断才保留；`run.json` 不保存复用计数，该计数由 SDK 的 `uhr.patch.reused` 导出。
+
+源指纹目前为元数据模式，严格 checksum 尚待 P3.4；没有电源故障或文件系统损坏验收。库 `extract(config)` 保持无状态执行；显式使用 `extract_with_state` 的嵌入方须在状态修复、任务登记与提取全过程持有 `recovery::ProcessLock` 的工作及输出锁。
 
 ## 日志
 

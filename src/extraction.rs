@@ -96,6 +96,9 @@ pub fn extract(config: &LoadedConfig) -> Result<ExtractionSummary, String> {
     extract_with_state(config, None)
 }
 
+/// With a task ledger, reuse the registered checkpoint. Embedding callers must
+/// hold `ProcessLock::workspace` and `ProcessLock::output` for the entire run,
+/// including state reconciliation and task registration, as the CLI does.
 pub fn extract_with_state(
     config: &LoadedConfig,
     ledger: Option<&TaskLedger>,
@@ -134,7 +137,7 @@ fn extract_inner(
     if fingerprints != plan.source_fingerprints {
         return Err("plan source fingerprints do not match current inputs".into());
     }
-    if config.output_root.exists() {
+    if ledger.is_none() && config.output_root.exists() {
         return Err(format!(
             "output root already exists; refusing to overwrite: {}",
             config.output_root.display()
@@ -169,14 +172,24 @@ fn extract_inner(
         .file_name()
         .ok_or("output root has no file name")?
         .to_string_lossy();
-    let temporary = parent.join(format!(".{name}.extract-{}.tmp", std::process::id()));
-    if temporary.exists() {
+    let checkpoint = if ledger.is_some() {
+        Some(crate::recovery::Checkpoint::prepare(config, &plan)?)
+    } else {
+        None
+    };
+    let temporary = checkpoint
+        .as_ref()
+        .map(|c| c.root.clone())
+        .unwrap_or_else(|| parent.join(format!(".{name}.extract-{}.tmp", std::process::id())));
+    if checkpoint.is_none() && temporary.exists() {
         return Err(format!(
             "temporary output already exists: {}",
             temporary.display()
         ));
     }
-    fs::create_dir(&temporary).map_err(|e| format!("create temporary output: {e}"))?;
+    if checkpoint.is_none() {
+        fs::create_dir(&temporary).map_err(|e| format!("create temporary output: {e}"))?;
+    }
     let result = extract_into(
         config,
         &plan,
@@ -189,11 +202,11 @@ fn extract_inner(
     match result {
         Ok(summary) => {
             if config.output_root.exists() {
-                let _ = fs::remove_dir_all(&temporary);
+                discard_temporary(&temporary, checkpoint.as_ref());
                 return Err("output root appeared during extraction".into());
             }
             if let Err(error) = fs::rename(&temporary, &config.output_root) {
-                let _ = fs::remove_dir_all(&temporary);
+                discard_temporary(&temporary, checkpoint.as_ref());
                 return Err(format!("publish dataset: {error}"));
             }
             tracing::info!(
@@ -205,9 +218,17 @@ fn extract_inner(
             Ok(summary)
         }
         Err(error) => {
-            let _ = fs::remove_dir_all(&temporary);
+            discard_temporary(&temporary, checkpoint.as_ref());
             Err(error)
         }
+    }
+}
+
+fn discard_temporary(root: &Path, checkpoint: Option<&crate::recovery::Checkpoint>) {
+    if let Some(checkpoint) = checkpoint {
+        checkpoint.discard();
+    } else {
+        let _ = fs::remove_dir_all(root);
     }
 }
 
@@ -221,7 +242,7 @@ fn extract_into(
     ledger: Option<&TaskLedger>,
 ) -> Result<ExtractionSummary, String> {
     let metadata = root.join("metadata");
-    fs::create_dir(&metadata).map_err(|e| format!("create metadata directory: {e}"))?;
+    fs::create_dir_all(&metadata).map_err(|e| format!("create metadata directory: {e}"))?;
     for split in ["train", "val", "test"] {
         for kind in ["images", "labels"] {
             fs::create_dir_all(root.join(split).join(kind))
@@ -524,17 +545,39 @@ fn process_chunk(
                                         ratio,
                                     );
                                     if ratio > config.max_nodata_ratio {
+                                        if ledger.is_some() {
+                                            remove_patch_pair(
+                                                &root.join(&task.output_image_path),
+                                                &root.join(&task.output_label_path),
+                                            )?;
+                                        }
                                         row.status = "REJECTED".into();
                                         row.rejection_reason = Some("REJECTED_IMAGE_NODATA".into());
                                     } else {
-                                        write_patch_pair(
-                                            image,
-                                            label,
-                                            scene,
-                                            &task,
-                                            &root.join(&task.output_image_path),
-                                            &root.join(&task.output_label_path),
-                                        )?;
+                                        let image_path = root.join(&task.output_image_path);
+                                        let label_path = root.join(&task.output_label_path);
+                                        let reused = ledger.is_some()
+                                            && reuse_patch_pair(
+                                                image,
+                                                label,
+                                                scene,
+                                                &task,
+                                                &image_path,
+                                                &label_path,
+                                            )?;
+                                        if reused {
+                                            crate::logging::patch_reused();
+                                            tracing::debug!("verified existing patch pair reused");
+                                        } else {
+                                            write_patch_pair(
+                                                image,
+                                                label,
+                                                scene,
+                                                &task,
+                                                &image_path,
+                                                &label_path,
+                                            )?;
+                                        }
                                         row.image_path = Some(task.output_image_path.clone());
                                         row.label_path = Some(task.output_label_path.clone());
                                     }
@@ -679,6 +722,11 @@ fn write_patch_pair(
         verify_window(label, scene, task, &label_temp)?;
         fs::rename(&image_temp, image_path).map_err(|e| format!("publish image patch: {e}"))?;
         fs::rename(&label_temp, label_path).map_err(|e| format!("publish label patch: {e}"))?;
+        for path in [image_path, label_path] {
+            fs::File::open(path)
+                .and_then(|f| f.sync_all())
+                .map_err(|e| format!("sync patch {}: {e}", path.display()))?;
+        }
         Ok(())
     })();
     if result.is_err() {
@@ -696,6 +744,69 @@ fn write_patch_pair(
         }
     }
     result
+}
+
+fn reuse_patch_pair(
+    source: &Dataset,
+    label: &Dataset,
+    scene: &SceneMetadata,
+    task: &ExtractionTask,
+    image_path: &Path,
+    label_path: &Path,
+) -> Result<bool, String> {
+    let exists = image_path.exists() || label_path.exists();
+    let valid = if image_path.is_file() && label_path.is_file() {
+        (|| {
+            ensure_self_contained(image_path)?;
+            ensure_self_contained(label_path)?;
+            verify_window(source, scene, task, image_path).map_err(|e| e.to_string())?;
+            verify_window(label, scene, task, label_path).map_err(|e| e.to_string())
+        })()
+    } else {
+        Err("incomplete patch pair".into())
+    };
+    if valid.is_ok() {
+        remove_patch_files(&temporary_patch_path(image_path)?)?;
+        remove_patch_files(&temporary_patch_path(label_path)?)?;
+        return Ok(true);
+    }
+    if exists {
+        tracing::warn!(error_code="RECOVERY_PATCH_INVALID",error=%valid.unwrap_err(),"existing pair will be rebuilt");
+    }
+    remove_patch_pair(image_path, label_path)?;
+    Ok(false)
+}
+
+fn remove_patch_pair(image: &Path, label: &Path) -> Result<(), String> {
+    for path in [image, label] {
+        remove_patch_files(path)?;
+        remove_patch_files(&temporary_patch_path(path)?)?;
+    }
+    Ok(())
+}
+fn remove_patch_files(path: &Path) -> Result<(), String> {
+    for path in [
+        path.to_path_buf(),
+        path.with_file_name(format!(
+            "{}.msk",
+            path.file_name()
+                .ok_or("patch has no name")?
+                .to_string_lossy()
+        )),
+        path.with_file_name(format!(
+            "{}.aux.xml",
+            path.file_name()
+                .ok_or("patch has no name")?
+                .to_string_lossy()
+        )),
+    ] {
+        match fs::remove_file(&path) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(format!("clean incomplete patch {}: {e}", path.display())),
+        }
+    }
+    Ok(())
 }
 
 fn ensure_self_contained(path: &Path) -> Result<(), String> {

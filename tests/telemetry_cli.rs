@@ -449,5 +449,39 @@ workers = 4
         };
         assert_eq!(gauge.data_points[0].value, Some(Number::AsInt(0)));
     }
+    let (resumed, requests) = collect_command("extract", path.to_str().unwrap(), "200 OK");
+    assert!(resumed.status.success());
+    assert!(resumed.stdout.is_empty() && resumed.stderr.is_empty());
+    let request = ExportMetricsServiceRequest::decode(
+        requests
+            .iter()
+            .find(|(p, _)| p == "/v1/metrics")
+            .unwrap()
+            .1
+            .as_slice(),
+    )
+    .unwrap();
+    let reused = request
+        .resource_metrics
+        .iter()
+        .flat_map(|r| &r.scope_metrics)
+        .flat_map(|s| &s.metrics)
+        .find(|m| m.name == "uhr.patch.reused")
+        .unwrap();
+    let Some(Data::Sum(sum)) = &reused.data else {
+        panic!("reuse requires SDK counter")
+    };
+    assert!(sum.is_monotonic);
+    assert_eq!(
+        sum.data_points
+            .iter()
+            .map(|p| match p.value {
+                Some(Number::AsInt(v)) => v,
+                _ => panic!("integer reuse count required"),
+            })
+            .sum::<i64>(),
+        task_count as i64
+    );
+    assert!(sum.data_points.iter().all(|p| p.attributes.is_empty()));
     fs::remove_dir_all(root).unwrap();
 }

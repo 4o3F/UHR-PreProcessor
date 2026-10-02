@@ -2,7 +2,7 @@
 
 日期：2026-09-29  
 依据：[PRD Draft v1.1](PRD%20v1.md)，重点对应第 48、49、52、54 节。  
-状态：P1.1～P1.7 的合成数据正确性闭环及 P2.1～P2.3 并行执行/预算/受控汇总已实现；P2.4 工具、真实标签和完整扫描/规划已实施，恢复 G: 测试后单组 tiled 的九组真实提取/Validator/压力对照通过，striped、全量和正式业务参数仍待验收。P3.1/P3.2 状态持久化与有限重试已通过回归验证，下一步 P3.3；Phase 1 完整真实业务验收仍待进行。
+状态：P1.1～P1.7 的合成数据正确性闭环及 P2.1～P2.3 并行执行/预算/受控汇总已实现；P2.4 工具、真实标签和完整扫描/规划已实施，恢复 G: 测试后单组 tiled 的九组真实提取/Validator/压力对照通过，striped、全量和正式业务参数仍待验收。P3.1～P3.3 的状态、有限重试与恢复已通过受控回归及实际进程终止测试；当前 G: 不可见，本步真实恢复仍 TODO。下一步 P3.4；Phase 1 完整真实业务验收仍待进行。
 
 ## 1. 已确认范围与仓库现状
 
@@ -33,7 +33,7 @@
 |---|---|---|---|
 | Phase 1 — Correctness First | 串行完整流水线、不可变提取计划、GeoTIFF 输出、Parquet Manifest、独立校验 | AC-01～10、13～16；AC-11 的串行基线 | 合成数据闭环通过；真实数据待验收 |
 | Phase 2 — Parallel Engine | 有限队列、worker 独立句柄、局部性调度、内存预算 | AC-10、11；并行与串行结果一致 | P2.1～P2.3 合成验证通过；P2.4 单组 G: tiled 九组对照通过，其余阶段出口 TODO |
-| Phase 3 — Operational Reliability | SQLite 状态、恢复、重试、完整统计、dry-run、benchmark | AC-12；故障注入和输入变更检查 | 用户要求先行推进；P3.1/P3.2 验证通过，P3.3～P3.5 TODO |
+| Phase 3 — Operational Reliability | SQLite 状态、恢复、重试、完整统计、dry-run、benchmark | AC-12；故障注入和输入变更检查 | P3.1～P3.3 受控验证通过，真实恢复及 P3.4/P3.5 TODO |
 | Phase 4 — Augmentation & Advanced Dataset Planning | Train-only 增强、来源校验、增强限额、改进空间规划 | AC-17～21；回归 AC-01～16 | 未开始 |
 
 每个子步骤应交付可验证的行为和必要测试。完成一个阶段后，记录测试证据、限制和下一阶段入口；尚未通过的要求保留 TODO，不能记为完成。
@@ -403,3 +403,12 @@ GDAL 的 [PNG 驱动文档](https://gdal.org/en/stable/drivers/raster/png.html)�
 - 实际验证：75 项全目标测试、fmt、Clippy `-D warnings` 和禁止输出宏检查通过。覆盖暂时/永久 I/O、fatal 不重试、非法转换、SKIPPED、失败回退、v1 保留升级、文件对半发布清理及 CLI 损坏 DEFLATE 块两次耗尽；原有空间、保真、混合波段与 SDK 生命周期回归通过。
 - 真实 G: 同一 tiled 冻结计划的 64-task 子集 × 1/2/4 workers 全部通过独立 Validator、受控上界、退出归零；文件摘要与 P3.1 基线一致，提取 RSS 为 109.05/114.32/130.58 MiB。SQLite 完整性/外键通过，6 次 run、192 tasks/attempts COMPLETED，无临时数据集遗留。详见 [P3.2 验证](p3.2-validation.md) 和 [证据](evidence/p3.2-g-tiled-smoke.json)。
 - 限制与下一步：64-task 回归不替代新增状态写入后的 256/1024 规模验收；striped、全量与生产参数仍 TODO。本步没有跨进程恢复；文件/数据库提交错位、遗留 RUNNING、输出复核和工作目录并发保护归 P3.3，进入前另行说明计划。Phase 3 与第一版不标完成。
+
+### 2026-10-02：P3.3 恢复复核与崩溃窗口修复
+
+- 审核过的 P3.2 已提交推送 `8ab0836`，远端 main 引用核对一致。开始本步前说明自动恢复、固定 checkpoint/来源登记、两种进程锁、模块、故障验收及旧版输出/严格 checksum 边界。
+- CLI 对登记过的 checkpoint/正式输出核对配置、源指纹和计划，再窗口读回 Image/Label 保真信息；有效对不重写，半写/损坏/缺失项重做，Manifest/统计重建，保持冻结 split。文件对 sync 后记录尝试结果，逐 run 审计保留；复用 counter 使用 tracing/OpenTelemetry SDK。无登记输出及不安全恢复树拒绝接管。
+- 工作目录和输出进程锁在数据库打开前获取，竞争非零退出，OS 在 SIGKILL 后释放锁；旧 RUNNING run/task/attempt 修复为 FAILED/PROCESS_INTERRUPTED。普通失败仍清理本次 checkpoint，进程中断保留。库无状态 extract 行为不变，显式有状态调用须持有锁。
+- 实际验证：81 项全目标测试、Clippy `-D warnings`、fmt、diff 和直接输出宏检查通过，release CLI 构建通过。真实文件故障窗口及配置/源变化拒绝验证通过；实际杀死 1024-task 合成提取进程后恢复，确认有效文件 mtime/内容不变、Manifest/业务元数据与正常基线一致、独立 Validator 通过。SDK 实际接收复用 counter 与过滤/flush 检查通过。
+- G: 64-task 恢复尝试在 Discovery 因源路径 ENOENT 退出；沙箱外检查相同，未获得本步真实恢复证据，无后台任务。标为 TODO，不沿用 P3.2 实测冒充本步通过。详见 [P3.3 验证](p3.3-validation.md) 和 [延期证据](evidence/p3.3-g-deferred.json)。
+- 限制与下一步：真实恢复、扩大规模/striped/全量、生产参数和电源故障未验收；元数据指纹不能检测元数据完全不变的内容替换。下一步 P3.4 dry-run/完整计划统计/可选严格 checksum；P3.5 扩大中断矩阵。本步受控验证不代表 Phase 3 或第一版完成。

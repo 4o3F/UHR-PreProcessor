@@ -1,0 +1,13 @@
+{
+  "date": "2026-10-02",
+  "acceptance": "deferred",
+  "scope": "P3.3 real GF-2 tiled 64-task recovery smoke",
+  "base_commit": "8ab083671d59c6613b3fc2f1fbe04d4ded32c203",
+  "source_image": "/mnt/g/GFICE_ORIGINAL/images/train/GF2_PMS1_E108.5_N40.8_20221217_L3B0007012364.tif",
+  "source_error": "No such file or directory (os error 2)",
+  "outside_sandbox_read_check": "same ENOENT; not a raster-processing or memory-budget failure",
+  "report_path": ".work/pressure/g-direct-tiled-20261001-d8b5c737/p3.3-recovery-k0981p_6",
+  "cli_result": "initial extract exit 1 during discovery; no recovery/extraction acceptance obtained",
+  "limitations": "previous P3.2 real-data acceptance does not validate P3.3; G: recovery smoke remains TODO",
+  "background_jobs": 0
+}

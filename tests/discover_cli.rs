@@ -10,6 +10,387 @@ use serde_json::Value;
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
+fn recovery_fixture() -> Fixture {
+    let fixture = Fixture::with_size(64);
+    fixture.configure_small_patches();
+    fixture.write_label_with_size(64, &[255, 0, 0].repeat(64 * 64));
+    for command in ["scan", "plan", "extract", "validate-base"] {
+        let output = fixture.run(command);
+        assert!(
+            output.status.success(),
+            "{command}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    fixture
+}
+
+fn recovery_tasks(fixture: &Fixture) -> Vec<uhr_preprocessor::split_plan::ExtractionTask> {
+    fs::read_to_string(fixture.0.join(".work/extraction_plan.jsonl"))
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+#[test]
+fn recovery_reuses_valid_pairs_repairs_half_and_corrupt_pairs_and_rebuilds_metadata() {
+    let fixture = recovery_fixture();
+    let tasks = recovery_tasks(&fixture);
+    assert!(tasks.len() > 4);
+    let plan = fs::read(fixture.0.join(".work/extraction_plan.jsonl")).unwrap();
+    let golden: Vec<_> = tasks
+        .iter()
+        .flat_map(|t| [&t.output_image_path, &t.output_label_path])
+        .map(|p| {
+            (
+                p.clone(),
+                fs::read(fixture.0.join("output").join(p)).unwrap(),
+            )
+        })
+        .collect();
+    let metadata: Vec<_> = [
+        "manifest.parquet",
+        "dataset.json",
+        "classes.json",
+        "split.json",
+        "stats.json",
+    ]
+    .into_iter()
+    .map(|p| {
+        (
+            p,
+            fs::read(fixture.0.join("output/metadata").join(p)).unwrap(),
+        )
+    })
+    .collect();
+    let checkpoint = fixture.0.join(".output.extract-checkpoint");
+    fs::rename(fixture.0.join("output"), &checkpoint).unwrap();
+    let preserved = checkpoint.join(&tasks[0].output_image_path);
+    let preserved_time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(42);
+    fs::File::options()
+        .write(true)
+        .open(&preserved)
+        .unwrap()
+        .set_times(fs::FileTimes::new().set_modified(preserved_time))
+        .unwrap();
+    fs::remove_file(checkpoint.join(&tasks[1].output_label_path)).unwrap();
+    fs::write(checkpoint.join(&tasks[2].output_image_path), b"broken TIFF").unwrap();
+    for p in [&tasks[3].output_image_path, &tasks[3].output_label_path] {
+        fs::remove_file(checkpoint.join(p)).unwrap();
+    }
+    let orphan = checkpoint
+        .join(&tasks[0].output_image_path)
+        .with_file_name(format!(".{}.tif.tmp.tif", tasks[0].patch_id));
+    fs::write(&orphan, b"interrupted temporary write").unwrap();
+    fs::write(
+        checkpoint.join("metadata/manifest.parquet"),
+        b"partial manifest",
+    )
+    .unwrap();
+    // Simulate a process interruption after file publication but before DB commit.
+    let db = rusqlite::Connection::open(fixture.0.join(".work/state.sqlite")).unwrap();
+    let old_run: String = db
+        .query_row("SELECT run_id FROM runs WHERE command='extract'", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    db.execute(
+        "UPDATE runs SET status='RUNNING' WHERE run_id=?1",
+        [&old_run],
+    )
+    .unwrap();
+    for t in &tasks[..4] {
+        db.execute(
+            "UPDATE task_runs SET status='RUNNING' WHERE run_id=?1 AND patch_id=?2",
+            rusqlite::params![old_run, t.patch_id],
+        )
+        .unwrap();
+        db.execute(
+            "UPDATE task_attempts SET status='RUNNING' WHERE run_id=?1 AND patch_id=?2",
+            rusqlite::params![old_run, t.patch_id],
+        )
+        .unwrap();
+    }
+    db.execute("UPDATE extraction_tasks SET status='RUNNING'", [])
+        .unwrap();
+    let policy = fs::read_to_string(fixture.0.join("config.toml")).unwrap();
+    fs::write(
+        fixture.0.join("config.toml"),
+        policy + "\n[performance]\nworkers=4\n",
+    )
+    .unwrap();
+    let resumed = fixture.run_with_log("extract", Some("warn"));
+    assert!(
+        resumed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&resumed.stderr)
+    );
+    let logs = String::from_utf8_lossy(&resumed.stderr);
+    assert!(logs.contains("PROCESS_INTERRUPTED"));
+    assert!(logs.contains("RECOVERY_PATCH_INVALID"));
+    assert_eq!(
+        fs::metadata(fixture.0.join("output").join(&tasks[0].output_image_path))
+            .unwrap()
+            .modified()
+            .unwrap(),
+        preserved_time
+    );
+    for (p, bytes) in golden {
+        assert_eq!(fs::read(fixture.0.join("output").join(p)).unwrap(), bytes);
+    }
+    for (p, bytes) in metadata {
+        assert_eq!(
+            fs::read(fixture.0.join("output/metadata").join(p)).unwrap(),
+            bytes
+        );
+    }
+    assert!(!checkpoint.exists());
+    assert!(
+        !fixture
+            .0
+            .join("output")
+            .join(orphan.strip_prefix(&checkpoint).unwrap())
+            .exists()
+    );
+    assert_eq!(
+        fs::read(fixture.0.join(".work/extraction_plan.jsonl")).unwrap(),
+        plan
+    );
+    assert!(fixture.run("validate-base").status.success());
+    let stale: i64 = db
+        .query_row(
+            "SELECT count(*) FROM task_runs WHERE status='RUNNING'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(stale, 0);
+    let interrupted: i64 = db
+        .query_row(
+            "SELECT count(*) FROM task_attempts WHERE error_code='PROCESS_INTERRUPTED'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(interrupted, 4);
+    assert_eq!(
+        db.query_row("SELECT status FROM runs WHERE run_id=?1", [&old_run], |r| r
+            .get::<_, String>(0))
+            .unwrap(),
+        "FAILED"
+    );
+}
+
+#[test]
+fn recovery_verifies_published_pairs_without_rewriting_and_repairs_damage() {
+    let fixture = recovery_fixture();
+    let tasks = recovery_tasks(&fixture);
+    let good = fixture.0.join("output").join(&tasks[0].output_image_path);
+    let when = std::time::UNIX_EPOCH + std::time::Duration::from_secs(42);
+    fs::File::options()
+        .write(true)
+        .open(&good)
+        .unwrap()
+        .set_times(fs::FileTimes::new().set_modified(when))
+        .unwrap();
+    assert!(fixture.run("extract").status.success());
+    assert_eq!(fs::metadata(&good).unwrap().modified().unwrap(), when);
+    fs::write(
+        fixture.0.join("output").join(&tasks[1].output_label_path),
+        b"broken label",
+    )
+    .unwrap();
+    assert!(fixture.run("extract").status.success());
+    assert_eq!(fs::metadata(&good).unwrap().modified().unwrap(), when);
+    assert!(fixture.run("validate-base").status.success());
+}
+
+#[test]
+fn recovery_rejects_changed_sources_policy_or_plan_and_preserves_checkpoint() {
+    let fixture = recovery_fixture();
+    let checkpoint = fixture.0.join(".output.extract-checkpoint");
+    fs::rename(fixture.0.join("output"), &checkpoint).unwrap();
+    let task = &recovery_tasks(&fixture)[0];
+    let good = fs::read(checkpoint.join(&task.output_image_path)).unwrap();
+    let config_path = fixture.0.join("config.toml");
+    let config = fs::read_to_string(&config_path).unwrap();
+    fs::write(&config_path, config.replace("[split]", "[split]\nseed=19")).unwrap();
+    // Freeze a valid different plan under the same work directory: it cannot
+    // adopt an old output merely because the newly frozen plan hashes validate.
+    assert!(fixture.run("scan").status.success());
+    assert!(fixture.run("plan").status.success());
+    let result = fixture.run("extract");
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("RECOVERY_CONTEXT_MISMATCH"));
+    assert_eq!(
+        fs::read(checkpoint.join(&task.output_image_path)).unwrap(),
+        good
+    );
+    fs::write(&config_path, &config).unwrap();
+    assert!(fixture.run("scan").status.success());
+    assert!(fixture.run("plan").status.success());
+    let image = fixture.0.join("images/scene.tif");
+    let previous = fs::metadata(&image).unwrap().modified().unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&image)
+        .unwrap()
+        .set_times(fs::FileTimes::new().set_modified(previous + std::time::Duration::from_secs(1)))
+        .unwrap();
+    let result = fixture.run("extract");
+    assert!(!result.status.success());
+    assert!(checkpoint.exists());
+    assert_eq!(
+        fs::read(checkpoint.join(&task.output_image_path)).unwrap(),
+        good
+    );
+    assert!(!fixture.0.join("output").exists());
+}
+
+#[test]
+fn process_locks_reject_concurrent_cli_without_modifying_state_and_release_on_drop() {
+    use uhr_preprocessor::{config::LoadedConfig, recovery::ProcessLock};
+    let fixture = recovery_fixture();
+    let config = LoadedConfig::load(fixture.0.join("config.toml")).unwrap();
+    let lock = ProcessLock::workspace(&config).unwrap();
+    let result = fixture.run("extract");
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("WORKSPACE_LOCKED"));
+    assert!(fixture.0.join("output").exists());
+    drop(lock);
+    let lock = ProcessLock::output(&config).unwrap();
+    assert!(!fixture.run("extract").status.success());
+    drop(lock);
+    assert!(fixture.run("extract").status.success());
+}
+
+#[cfg(unix)]
+#[test]
+fn killed_extraction_releases_locks_and_resumes_verified_files_to_the_golden_dataset() {
+    use rusqlite::OptionalExtension;
+    use std::{
+        process::{Child, Stdio},
+        time::{Duration, Instant},
+    };
+    struct KillGuard(Child);
+    impl Drop for KillGuard {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let fixture = Fixture::with_size(256);
+    fixture.configure_small_patches();
+    fixture.write_label_with_size(256, &[255, 0, 0].repeat(256 * 256));
+    for command in ["scan", "plan", "extract"] {
+        assert!(fixture.run(command).status.success());
+    }
+    let golden: Vec<_> = [
+        "manifest.parquet",
+        "dataset.json",
+        "split.json",
+        "stats.json",
+    ]
+    .into_iter()
+    .map(|p| {
+        (
+            p,
+            fs::read(fixture.0.join("output/metadata").join(p)).unwrap(),
+        )
+    })
+    .collect();
+    fs::remove_dir_all(fixture.0.join("output")).unwrap();
+    let mut child = KillGuard(
+        Command::new(env!("CARGO_BIN_EXE_uhr-preprocessor"))
+            .args(["extract", "--config"])
+            .arg(fixture.0.join("config.toml"))
+            .env("OTEL_SDK_DISABLED", "true")
+            .env("RUST_LOG", "off")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    let db = rusqlite::Connection::open(fixture.0.join(".work/state.sqlite")).unwrap();
+    db.busy_timeout(Duration::from_millis(100)).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let (run, record) = loop {
+        let found:Option<(String,String)>=db.query_row("SELECT t.run_id,t.record_json FROM task_runs t JOIN runs r USING(run_id) WHERE r.status='RUNNING' AND t.status='COMPLETED' LIMIT 1",[],|r|Ok((r.get(0)?,r.get(1)?))).optional().unwrap();
+        if let Some(found) = found {
+            break found;
+        }
+        assert!(
+            child.0.try_wait().unwrap().is_none(),
+            "extract exited before the interruption gate"
+        );
+        assert!(
+            Instant::now() < deadline,
+            "no completed file before interruption timeout"
+        );
+        std::thread::sleep(Duration::from_millis(2));
+    };
+    child.0.kill().unwrap();
+    assert!(!child.0.wait().unwrap().success());
+    let task: uhr_preprocessor::split_plan::ExtractionTask = serde_json::from_str(&record).unwrap();
+    let checkpoint = fixture.0.join(".output.extract-checkpoint");
+    assert!(checkpoint.exists());
+    assert!(!fixture.0.join("output").exists());
+    let preserved = checkpoint.join(&task.output_image_path);
+    let bytes = fs::read(&preserved).unwrap();
+    let when = std::time::UNIX_EPOCH + Duration::from_secs(42);
+    fs::File::options()
+        .write(true)
+        .open(&preserved)
+        .unwrap()
+        .set_times(fs::FileTimes::new().set_modified(when))
+        .unwrap();
+    let resumed = fixture.run("extract");
+    assert!(
+        resumed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&resumed.stderr)
+    );
+    let preserved = fixture.0.join("output").join(&task.output_image_path);
+    assert_eq!(fs::read(&preserved).unwrap(), bytes);
+    assert_eq!(fs::metadata(&preserved).unwrap().modified().unwrap(), when);
+    for (p, bytes) in golden {
+        assert_eq!(
+            fs::read(fixture.0.join("output/metadata").join(p)).unwrap(),
+            bytes
+        );
+    }
+    assert_eq!(
+        db.query_row("SELECT status FROM runs WHERE run_id=?1", [&run], |r| {
+            r.get::<_, String>(0)
+        })
+        .unwrap(),
+        "FAILED"
+    );
+    assert!(fixture.run("validate-base").status.success());
+}
+
+#[cfg(unix)]
+#[test]
+fn recovery_rejects_symlinks_and_unregistered_outputs_without_touching_targets() {
+    let fixture = recovery_fixture();
+    let checkpoint = fixture.0.join(".output.extract-checkpoint");
+    fs::rename(fixture.0.join("output"), &checkpoint).unwrap();
+    let outside = fixture.0.join("outside");
+    fs::write(&outside, b"do not modify").unwrap();
+    std::os::unix::fs::symlink(&outside, checkpoint.join("metadata/evil-link")).unwrap();
+    assert!(!fixture.run("extract").status.success());
+    assert_eq!(fs::read(&outside).unwrap(), b"do not modify");
+    assert!(checkpoint.exists());
+    fs::remove_file(checkpoint.join("metadata/evil-link")).unwrap();
+    fs::rename(&checkpoint, fixture.0.join("output")).unwrap();
+    fs::remove_file(fixture.0.join(".output.extract-context.json")).unwrap();
+    let result = fixture.run("extract");
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("refusing to overwrite"));
+    assert!(fixture.run("validate-base").status.success());
+}
+
 #[test]
 fn state_ledger_persists_stages_without_duplicates_and_separates_policies() {
     use rusqlite::Connection;
@@ -1200,8 +1581,11 @@ fn extract_writes_verified_pixels_nodata_rejections_and_parquet_manifest() {
     assert_eq!(completed as u64, stats["completed_count"].as_u64().unwrap());
     assert_eq!(rejected, 1);
     let repeated = fixture.run("extract");
-    assert!(!repeated.status.success());
-    assert!(String::from_utf8_lossy(&repeated.stderr).contains("refusing to overwrite"));
+    assert!(
+        repeated.status.success(),
+        "{}",
+        String::from_utf8_lossy(&repeated.stderr)
+    );
     let patch_path = first_completed_path.unwrap();
     let mut patch = gdal::Dataset::open_ex(
         &patch_path,

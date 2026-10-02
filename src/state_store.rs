@@ -1,4 +1,4 @@
-//! Versioned metadata ledger. It records published stages; it does not resume work.
+//! Versioned metadata ledger and task execution/recovery audit.
 use std::{
     error::Error,
     fs,
@@ -117,6 +117,31 @@ impl StateStore {
             )?)),
             run_id: run_id.to_owned(),
         })
+    }
+
+    /// Caller must hold the work-directory process lock. A previous RUNNING
+    /// process can no longer be alive; retain its successful attempt history.
+    pub fn reconcile_interrupted(&mut self) -> Result<()> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute("INSERT INTO errors(run_id,stage,error_code,message) SELECT run_id,'recovery','PROCESS_INTERRUPTED','previous process exited before run finalization' FROM runs WHERE status='RUNNING'",[])?;
+        tx.execute(
+            "UPDATE extraction_tasks SET status='FAILED' WHERE status='RUNNING'",
+            [],
+        )?;
+        tx.execute("UPDATE task_attempts SET status='FAILED',error_code='PROCESS_INTERRUPTED',message='previous process exited before attempt finalization' WHERE status='RUNNING'",[])?;
+        tx.execute("UPDATE task_runs SET status='FAILED',last_error='PROCESS_INTERRUPTED' WHERE status='RUNNING'",[])?;
+        let count = tx.execute("UPDATE runs SET status='FAILED' WHERE status='RUNNING'", [])?;
+        tx.commit()?;
+        if count > 0 {
+            tracing::warn!(
+                error_code = "PROCESS_INTERRUPTED",
+                runs = count,
+                "reconciled interrupted run states; files require verification before reuse"
+            );
+        }
+        Ok(())
     }
 
     pub fn begin_run(

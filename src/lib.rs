@@ -7,6 +7,7 @@ pub mod geometry;
 pub mod label_cache;
 pub mod logging;
 pub mod manifest;
+pub mod recovery;
 mod retry;
 mod scheduler;
 pub mod split_plan;

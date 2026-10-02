@@ -128,9 +128,16 @@ fn run(
         tracing::info!(stage="check-config", config_hash=%config.config_hash, classes=config.classes.len(), "configuration validated");
         return Ok(());
     }
+    let _workspace_lock = logging::stage("workspace-lock", "WORKSPACE_LOCKED", || {
+        uhr_preprocessor::recovery::ProcessLock::workspace(&config)
+    })?;
+    let _output_lock = logging::stage("output-lock", "OUTPUT_LOCKED", || {
+        uhr_preprocessor::recovery::ProcessLock::output(&config)
+    })?;
     let mut store = logging::stage("state-open", "STATE_OPEN_FAILED", || {
         StateStore::open(&config.work_root.join("state.sqlite")).map_err(|e| e.to_string())
     })?;
+    store.reconcile_interrupted().map_err(|e| e.to_string())?;
     store
         .begin_run(run_id, command.name(), &config, &path)
         .map_err(|e| e.to_string())?;
