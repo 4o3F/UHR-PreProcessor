@@ -285,6 +285,66 @@ workers = 4
             String::from_utf8_lossy(&output.stderr)
         );
     }
+    let (dry, dry_requests) = collect_command("dry-run", path.to_str().unwrap(), "200 OK");
+    assert!(dry.status.success());
+    assert!(dry.stdout.is_empty() && dry.stderr.is_empty());
+    assert!(!root.join("output").exists());
+    let request = ExportMetricsServiceRequest::decode(
+        dry_requests
+            .iter()
+            .find(|(p, _)| p == "/v1/metrics")
+            .unwrap()
+            .1
+            .as_slice(),
+    )
+    .unwrap();
+    let dry_metrics: Vec<_> = request
+        .resource_metrics
+        .iter()
+        .flat_map(|r| &r.scope_metrics)
+        .flat_map(|s| &s.metrics)
+        .collect();
+    let work = dry_metrics
+        .iter()
+        .find(|m| m.name == "uhr.work.items")
+        .unwrap();
+    let Some(Data::Sum(sum)) = &work.data else {
+        panic!("work must use SDK counter")
+    };
+    let scan_total: i64 = sum
+        .data_points
+        .iter()
+        .filter(|p| {
+            p.attributes.iter().any(|a| {
+                a.key == "stage"
+                    && a.value
+                        .as_ref()
+                        .is_some_and(|v| v.value == Some(Value::StringValue("scan".into())))
+            })
+        })
+        .map(|p| match p.value {
+            Some(Number::AsInt(v)) => v,
+            _ => panic!("integer work count required"),
+        })
+        .sum();
+    assert_eq!(scan_total, 64);
+    let bytes = dry_metrics
+        .iter()
+        .find(|m| m.name == "uhr.raster.decoded_read_bytes")
+        .unwrap();
+    let Some(Data::Sum(sum)) = &bytes.data else {
+        panic!("bytes must use SDK counter")
+    };
+    assert_eq!(
+        sum.data_points
+            .iter()
+            .map(|p| match p.value {
+                Some(Number::AsInt(v)) => v,
+                _ => panic!("integer read bytes required"),
+            })
+            .sum::<i64>(),
+        4096
+    );
     let (output, requests) = collect_command("extract", path.to_str().unwrap(), "200 OK");
     assert!(
         output.status.success(),
@@ -410,6 +470,25 @@ workers = 4
         })
         .sum();
     assert_eq!(total, task_count as i64);
+    for (name, expected) in [
+        ("uhr.raster.decoded_read_bytes", task_count * 384),
+        ("uhr.raster.decoded_write_bytes", task_count * 128),
+    ] {
+        let bytes = metrics.iter().find(|m| m.name == name).unwrap();
+        let Some(Data::Sum(sum)) = &bytes.data else {
+            panic!("bytes must use SDK counter")
+        };
+        assert_eq!(
+            sum.data_points
+                .iter()
+                .map(|p| match p.value {
+                    Some(Number::AsInt(v)) => v,
+                    _ => panic!("integer bytes required"),
+                })
+                .sum::<i64>(),
+            expected as i64
+        );
+    }
     assert!(sum.data_points.iter().all(|point| {
         point
             .attributes
@@ -483,5 +562,57 @@ workers = 4
         task_count as i64
     );
     assert!(sum.data_points.iter().all(|p| p.attributes.is_empty()));
+    // Damage compressed cache pixels while retaining valid metadata and source
+    // provenance. This reaches real GDAL RasterIO errors and the failure flush.
+    {
+        use gdal::Metadata;
+        use std::io::{Seek, SeekFrom, Write};
+        let cache = root.join(".work/labels/scene.class.tif");
+        let dataset = gdal::Dataset::open(&cache).unwrap();
+        let offset: u64 = dataset
+            .rasterband(1)
+            .unwrap()
+            .metadata_item("BLOCK_OFFSET_0_0", "TIFF")
+            .unwrap()
+            .parse()
+            .unwrap();
+        drop(dataset);
+        let mut file = fs::File::options().write(true).open(cache).unwrap();
+        file.seek(SeekFrom::Start(offset)).unwrap();
+        file.write_all(&[0xff, 0xff]).unwrap();
+    }
+    let (failed, requests) = collect_command("extract", path.to_str().unwrap(), "200 OK");
+    assert_eq!(failed.status.code(), Some(1));
+    let request = ExportMetricsServiceRequest::decode(
+        requests
+            .iter()
+            .find(|(p, _)| p == "/v1/metrics")
+            .unwrap()
+            .1
+            .as_slice(),
+    )
+    .unwrap();
+    let errors = request
+        .resource_metrics
+        .iter()
+        .flat_map(|r| &r.scope_metrics)
+        .flat_map(|s| &s.metrics)
+        .find(|m| m.name == "uhr.gdal.read_errors")
+        .unwrap();
+    let Some(Data::Sum(sum)) = &errors.data else {
+        panic!("read errors must use SDK counter")
+    };
+    assert!(sum.is_monotonic);
+    assert!(
+        sum.data_points
+            .iter()
+            .map(|p| match p.value {
+                Some(Number::AsInt(v)) => v,
+                _ => panic!("integer error count required"),
+            })
+            .sum::<i64>()
+            >= 3
+    );
+    assert!(!root.join("output").exists());
     fs::remove_dir_all(root).unwrap();
 }

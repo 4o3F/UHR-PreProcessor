@@ -10,6 +10,277 @@ use serde_json::Value;
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
+#[test]
+fn dry_run_reports_frozen_plan_without_patch_io_and_leaves_tasks_planned() {
+    let fixture = Fixture::with_size(64);
+    fixture.configure_small_patches();
+    let mut labels = [255, 0, 0].repeat(64 * 64);
+    for y in 0..8 {
+        for x in 0..8 {
+            labels[(y * 64 + x) * 3..(y * 64 + x) * 3 + 3].fill(0);
+        }
+    }
+    fixture.write_label_with_size(64, &labels);
+    let output = fixture.run("dry-run");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(output.stdout.is_empty());
+    assert!(!fixture.0.join("output").exists());
+    assert!(!fixture.0.join(".output.extract-checkpoint").exists());
+    assert!(!fixture.0.join(".output.extract-context.json").exists());
+    let report: Value =
+        serde_json::from_slice(&fs::read(fixture.0.join(".work/metadata/stats.json")).unwrap())
+            .unwrap();
+    let plan: Value =
+        serde_json::from_slice(&fs::read(fixture.0.join(".work/plan.json")).unwrap()).unwrap();
+    assert_eq!(report["candidate_count"], 64);
+    assert_eq!(report["planned_count"], plan["task_count"]);
+    assert_eq!(report["split_counts"], plan["split_counts"]);
+    let accepted_pixels = plan["task_count"].as_u64().unwrap() * 64;
+    assert_eq!(
+        report["rejected_count"],
+        64 - plan["task_count"].as_u64().unwrap()
+    );
+    assert_eq!(
+        report["estimated_guard_discard_count"],
+        63 - plan["task_count"].as_u64().unwrap()
+    );
+    assert_eq!(report["rejection_reasons"]["REJECTED_LOW_VALID_RATIO"], 1);
+    assert_eq!(
+        report["candidate_class_histogram"],
+        serde_json::json!([64, 4032])
+    );
+    assert_eq!(
+        report["planned_class_histogram"],
+        serde_json::json!([0, accepted_pixels])
+    );
+    assert_eq!(report["image_nodata_evaluated"], false);
+    assert_eq!(
+        report["storage_estimate"]["uncompressed_image_pixel_bytes"],
+        accepted_pixels * 3 * 2
+    );
+    assert_eq!(
+        report["storage_estimate"]["uncompressed_label_pixel_bytes"],
+        accepted_pixels
+    );
+    assert_eq!(report["estimated_augmented_count"], 0);
+    let db = rusqlite::Connection::open(fixture.0.join(".work/state.sqlite")).unwrap();
+    for table in ["task_runs", "task_attempts"] {
+        assert_eq!(
+            db.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+    }
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM extraction_tasks WHERE status!='PLANNED' OR attempts!=0",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        0
+    );
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM artifacts WHERE name='plan_stats'",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        1
+    );
+    let bytes = fs::read(fixture.0.join(".work/metadata/stats.json")).unwrap();
+    assert!(
+        fixture
+            .run_with_log("dry-run", Some("off"))
+            .status
+            .success()
+    );
+    assert_eq!(
+        fs::read(fixture.0.join(".work/metadata/stats.json")).unwrap(),
+        bytes
+    );
+}
+
+#[test]
+fn dry_run_reports_guard_filtered_empty_splits_but_normal_plan_and_extract_fail() {
+    let fixture = Fixture::with_size(64);
+    let policy = fixture.configure_small_patches();
+    fixture.write_label_with_size(64, &[255, 0, 0].repeat(64 * 64));
+    fs::write(
+        fixture.0.join("config.toml"),
+        policy.replace("value = 0.0", "value = 512.0"),
+    )
+    .unwrap();
+    let output = fixture.run("dry-run");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value =
+        serde_json::from_slice(&fs::read(fixture.0.join(".work/metadata/stats.json")).unwrap())
+            .unwrap();
+    assert_eq!(report["candidate_count"], 64);
+    assert_eq!(report["planned_count"], 0);
+    assert_eq!(report["rejected_count"], 64);
+    assert_eq!(report["estimated_guard_discard_count"], 64);
+    assert_eq!(
+        report["empty_required_splits"],
+        serde_json::json!(["train", "val", "test"])
+    );
+    assert_eq!(
+        report["storage_estimate"]["uncompressed_patch_pixel_bytes"],
+        0
+    );
+    assert!(!fixture.run("plan").status.success());
+    assert!(!fixture.run("extract").status.success());
+    assert!(!fixture.0.join("output").exists());
+}
+
+#[test]
+fn dry_run_estimates_uint16_label_storage_from_the_actual_class_range() {
+    let fixture = Fixture::with_size(64);
+    let policy = fixture.configure_small_patches();
+    let mapping = (0..=256)
+        .map(|id| {
+            format!(
+                "{{id={id},name=\"c{id}\",rgb=[{},{},0]}}",
+                id % 256,
+                id / 256
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    let start = policy.find("[classes]").unwrap();
+    let end = policy.find("[patch]").unwrap();
+    fs::write(
+        fixture.0.join("config.toml"),
+        format!(
+            "{}[classes]\nvalid_classes=[\"c256\"]\nmapping=[{mapping}]\n{}",
+            &policy[..start],
+            &policy[end..]
+        ),
+    )
+    .unwrap();
+    fixture.write_label_with_size(64, &[0, 1, 0].repeat(64 * 64));
+    let output = fixture.run("dry-run");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value =
+        serde_json::from_slice(&fs::read(fixture.0.join(".work/metadata/stats.json")).unwrap())
+            .unwrap();
+    let pixels = report["planned_count"].as_u64().unwrap() * 64;
+    assert_eq!(
+        report["storage_estimate"]["uncompressed_label_pixel_bytes"],
+        pixels * 2
+    );
+    assert_eq!(report["planned_class_histogram"][256], pixels);
+    assert!(!fixture.0.join("output").exists());
+}
+
+#[test]
+fn checksum_pipeline_rejects_same_stat_image_change_and_refreshes_label_provenance() {
+    use gdal::{Dataset, DatasetOptions, GdalOpenFlags, raster::Buffer};
+    use uhr_preprocessor::config::{LoadedConfig, source_fingerprint};
+    let fixture = Fixture::with_size(64);
+    let policy = fixture.configure_small_patches();
+    fixture.write_label_with_size(64, &[255, 0, 0].repeat(64 * 64));
+    fs::write(
+        fixture.0.join("config.toml"),
+        policy.replace("[input]", "[input]\nfingerprint_mode=\"checksum\""),
+    )
+    .unwrap();
+    let path = fixture.0.join("images/scene.tif");
+    let mut image = Dataset::open_ex(
+        &path,
+        DatasetOptions {
+            open_flags: GdalOpenFlags::GDAL_OF_UPDATE | GdalOpenFlags::GDAL_OF_RASTER,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    for i in 1..=3 {
+        image.rasterband(i).unwrap().fill(7., None).unwrap();
+    }
+    image.flush_cache().unwrap();
+    drop(image);
+    for cmd in ["dry-run", "extract", "validate-base"] {
+        let output = fixture.run(cmd);
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    let config = LoadedConfig::load(fixture.0.join("config.toml")).unwrap();
+    let label = fixture.0.join("labels/scene.png");
+    let fast = source_fingerprint(&path, &label).unwrap();
+    let strict = config.source_fingerprint(&path, &label).unwrap();
+    let metadata = fs::metadata(&path).unwrap();
+    let good = fixture
+        .0
+        .join("output")
+        .join(&recovery_tasks(&fixture)[0].output_image_path);
+    let bytes = fs::read(&good).unwrap();
+    let mut image = Dataset::open_ex(
+        &path,
+        DatasetOptions {
+            open_flags: GdalOpenFlags::GDAL_OF_UPDATE | GdalOpenFlags::GDAL_OF_RASTER,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    image
+        .rasterband(1)
+        .unwrap()
+        .write((0, 0), (1, 1), &mut Buffer::new((1, 1), vec![9u16]))
+        .unwrap();
+    image.flush_cache().unwrap();
+    drop(image);
+    assert_eq!(fs::metadata(&path).unwrap().len(), metadata.len());
+    fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_times(fs::FileTimes::new().set_modified(metadata.modified().unwrap()))
+        .unwrap();
+    assert_eq!(source_fingerprint(&path, &label).unwrap(), fast);
+    assert_ne!(config.source_fingerprint(&path, &label).unwrap(), strict);
+    assert!(!fixture.run("extract").status.success());
+    assert!(!fixture.run("validate-base").status.success());
+    assert_eq!(fs::read(&good).unwrap(), bytes);
+    let refreshed = fixture.run("prepare-labels");
+    assert!(refreshed.status.success());
+    assert!(String::from_utf8_lossy(&refreshed.stderr).contains("labels_written=1"));
+}
+
+#[test]
+fn fingerprint_mode_change_cannot_adopt_metadata_plan_or_registered_output() {
+    let fixture = recovery_fixture();
+    let original = fs::read_to_string(fixture.0.join("config.toml")).unwrap();
+    fs::write(
+        fixture.0.join("config.toml"),
+        original.replace("[input]", "[input]\nfingerprint_mode=\"checksum\""),
+    )
+    .unwrap();
+    assert!(!fixture.run("extract").status.success());
+    assert!(fixture.0.join("output").exists());
+    assert!(fixture.run("dry-run").status.success());
+    let result = fixture.run("extract");
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("RECOVERY_CONTEXT_MISMATCH"));
+    assert!(fixture.0.join("output").exists());
+}
+
 fn recovery_fixture() -> Fixture {
     let fixture = Fixture::with_size(64);
     fixture.configure_small_patches();
@@ -756,8 +1027,8 @@ fn persistent_patch_read_error_exhausts_retries_and_discards_dataset() {
     file.seek(SeekFrom::Start(offset)).unwrap();
     file.write_all(&[0xff, 0xff]).unwrap();
     drop(file);
-    assert!(fixture.run("scan").status.success());
-    assert!(fixture.run("plan").status.success());
+    assert!(fixture.run("dry-run").status.success());
+    assert!(!fixture.0.join("output").exists());
     let output = fixture.run_with_log("extract", Some("warn"));
     assert_eq!(output.status.code(), Some(1));
     let logs = String::from_utf8_lossy(&output.stderr);
@@ -2359,6 +2630,26 @@ fn parallel_workers_preserve_mixed_three_four_five_band_scenes() {
         String::from_utf8_lossy(&planned.stderr)
     );
     let original_plan = fs::read(fixture.0.join(".work/extraction_plan.jsonl")).unwrap();
+    let estimate = uhr_preprocessor::plan_stats::summarize(
+        &uhr_preprocessor::config::LoadedConfig::load(fixture.0.join("config.toml")).unwrap(),
+    )
+    .unwrap();
+    let image_bytes: u64 = recovery_tasks(&fixture)
+        .iter()
+        .map(|t| {
+            let bands = match t.scene_id.as_str() {
+                "scene" => 3,
+                "second" => 4,
+                "third" => 5,
+                other => panic!("unexpected scene {other}"),
+            };
+            u64::from(t.width) * u64::from(t.height) * bands * 2
+        })
+        .sum();
+    assert_eq!(
+        estimate["storage_estimate"]["uncompressed_image_pixel_bytes"],
+        image_bytes
+    );
     let mut baseline = None;
     for workers in [1, 2, 4] {
         fs::write(

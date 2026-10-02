@@ -6,12 +6,12 @@
 
 ## 当前状态
 
-已完成 P1.1～P1.7 的合成数据闭环，以及 P2.1～P2.3 的连续空间块调度、worker 独立句柄、按字节权重准入和受控 Manifest 汇总。P2.4 已接入真实 GF-2 标签、混合 3/4/5 波段回归与独立压力工具；两个真实大场景已完成全量标签标准化、扫描和规划。恢复 G: 测试后，一组真实 tiled 场景的 64/256/1024 tasks × 1/2/4 workers 九组提取、独立校验和压力对照全部通过；striped、全量与正式业务参数仍待验收。P3.1～P3.3 已加入 SQLite 阶段状态、任务生命周期、有限重试与受控断点恢复，增强仍待实施。最多 65,536 条流式计划已验证汇总顺序和受控缓冲上界。
+已完成 P1.1～P1.7 的合成数据闭环，以及 P2.1～P2.3 的连续空间块调度、worker 独立句柄、按字节权重准入和受控 Manifest 汇总。P2.4 已接入真实 GF-2 标签、混合 3/4/5 波段回归与独立压力工具；两个真实大场景已完成全量标签标准化、扫描和规划。恢复 G: 测试后，一组真实 tiled 场景的 64/256/1024 tasks × 1/2/4 workers 九组提取、独立校验和压力对照全部通过；striped、全量与正式业务参数仍待验收。P3.1～P3.4 已加入 SQLite 状态、有限重试与恢复、dry-run/计划统计及可选严格源 checksum，增强仍待实施。最多 65,536 条流式计划已验证汇总顺序和受控缓冲上界。
 
 - [产品需求：PRD Draft v1.1](docs/PRD%20v1.md)
 - [实施计划与阶段验收](docs/implementation-plan.md)
 
-按 PRD 第 52 节推进：正确性闭环、并行引擎、运行可靠性、训练集增强与高级规划。**P3.1～P3.3：状态持久化、任务状态转换、有限重试与恢复复核** 已通过受控回归和实际进程终止测试，下一步是 P3.4 dry-run、计划统计与严格源 checksum。单组 G: tiled 的历史压力验证见 [实际记录](docs/p2.4-g-direct-validation.md)；当前 G: 原始路径不可见，本步真实恢复验证仍为 TODO。P2.4 的其余出口保留，每个子步骤均按 [AGENTS.md](AGENTS.md) 说明计划与目标。
+按 PRD 第 52 节推进：正确性闭环、并行引擎、运行可靠性、训练集增强与高级规划。**P3.1～P3.4：状态、重试/恢复、dry-run/计划统计与严格源 checksum** 已通过受控回归，下一步是 P3.5 扩大的故障恢复矩阵；已有单次实际进程终止测试通过。单组 G: tiled 的历史压力验证见 [实际记录](docs/p2.4-g-direct-validation.md)；当前 G: 原始路径不可见，本步真实恢复验证仍为 TODO。P2.4 的其余出口保留，每个子步骤均按 [AGENTS.md](AGENTS.md) 说明计划与目标。
 
 构建需要 Rust 工具链、`pkg-config`、GDAL 和 SQLite 开发库；Ubuntu 可安装 `libgdal-dev gdal-bin libsqlite3-dev`。CI 使用相同系统依赖，SQLite 与 GDAL 共用系统库。
 
@@ -34,6 +34,8 @@ cargo run --locked -- check-config --config examples/fixture.toml
 ```
 
 该命令校验配置，并通过 tracing INFO 事件报告内容策略的 SHA-256 哈希和类别数。源文件快速指纹使用规范路径、大小和修改时间，并覆盖 TIFF 的 `.msk`/`.aux.xml` sidecar；它不能代替严格内容校验。
+
+在 `[input]` 中设置 `fingerprint_mode = "checksum"` 可启用严格模式，默认值为 `"metadata"`。严格模式用固定 64 KiB 缓冲计算 Image/Label/sidecar 的内容 SHA-256，并在缓存、规划、恢复和校验中使用；同尺寸/同 mtime 的内容替换也会改变源身份。模式不改变 config_hash，但不能混用旧模式的缓存、计划或登记输出。严格模式在各阶段边界可能重复顺序读取整份 TIFF 字节，增加 I/O，不通过 GDAL 解码 Image 像素。
 
 将真实 TIFF 与包含 RGB 三通道的 PNG 标签放入配置指定的目录后，运行（允许指向普通文件的符号链接，断链报错；标签若另含 alpha，直接忽略）：
 
@@ -68,6 +70,16 @@ cargo run --locked -- plan --config path/to/config.toml
 ```
 
 规划结果位于 `.work/extraction_plan.jsonl`、`.work/plan_rejections.jsonl` 和 `.work/plan.json`。重叠 Scene Group 整体分配，其他 Spatial Unit 按连续空间顺序分配；完整 patch footprint 与其他 split 区域相交或进入 guard 时拒绝。比例是目标，若某个 split 在 guard 后没有可用 patch，命令会失败。像素 guard 仅适用于所有场景共享原生米制 CRS；跨 CRS 数据须使用米制 guard。
+
+也可一步执行至计划，不提取 Image patches：
+
+```sh
+cargo run --locked -- dry-run --config path/to/config.toml
+```
+
+该命令保留工作目录中的 Label cache、候选和冻结计划，在 `work.root/metadata/stats.json` 输出候选数、预计接受数、split/类别分布、拒绝与 guard 统计、未压缩像素磁盘估算和增强估计。Image nodata 未检查，实际交付数可能更少；磁盘估算不含编码压缩、TIFF 头、Manifest 和文件系统开销。histogram 按 patch 窗口计数，不是去重后的全场景像素数。
+
+guard 后为空的 split 在 dry-run 的 `empty_required_splits` 中报告，普通 plan/extract 仍拒绝交付。无足够正权重空间组时仍报错，不伪造分配。dry-run 不创建输出数据集或 task attempts；完整证据见 [P3.4 验证](docs/p3.4-validation.md)。
 
 规划完成后执行窗口提取，默认使用 1 个 worker：
 
@@ -130,13 +142,15 @@ retry_delay_ms = 25   # 每次重试间隔；允许 0～60000
 
 库调用不自动持久化；嵌入方可显式使用 `state_store::StateStore`。验收证据和限制见 [P3.1 记录](docs/p3.1-validation.md)、[P3.2 记录](docs/p3.2-validation.md) 与 [P3.3 记录](docs/p3.3-validation.md)。
 
+压力工具新增 SDK 工作量/阶段时长推导的 scan/extract 速率、解码后 RasterIO 读写 MiB/s、拒绝及 GDAL 读取错误计数，进程 CPU/RSS 仍使用 GNU time。解码后字节包括重复校验读取和 dtype 转换，不能当作设备带宽；受控准入利用率包含 queued/executing/completed-but-uncollected 工作，不是独立 FIFO 长度。增强速率目前为 null。合成实测见 [P3.4 证据](docs/evidence/p3.4-synthetic-benchmark.json)。
+
 ## 断点恢复
 
 进程被杀或意外退出后，重新执行同一配置的 `extract`，或重新执行 `run`。CLI 使用输出旁的 `.NAME.extract-context.json` 登记恢复来源，产物写入固定 `.NAME.extract-checkpoint`；工作目录 `.uhr.lock` 和输出旁 `.NAME.uhr.lock` 防止并发改写，锁文件保留且进程退出后由 OS 释放锁。
 
 恢复先核对配置、源指纹和冻结计划，逐对读取已写 patch 的像素、波段/dtype、地理参考与 mask；有效文件不重写，半写、缺失和损坏项重做，Manifest 和统计按计划重建。既有正式输出也必须有匹配登记才可复核，复核期间会暂时移入 checkpoint。来源变化、无登记输出、冲突目录或 symlink 会被拒绝，不自动接管旧版数据集。正常失败仍清理本次 checkpoint，进程中断才保留；`run.json` 不保存复用计数，该计数由 SDK 的 `uhr.patch.reused` 导出。
 
-源指纹目前为元数据模式，严格 checksum 尚待 P3.4；没有电源故障或文件系统损坏验收。库 `extract(config)` 保持无状态执行；显式使用 `extract_with_state` 的嵌入方须在状态修复、任务登记与提取全过程持有 `recovery::ProcessLock` 的工作及输出锁。
+源指纹默认采用 metadata，可选 checksum 模式完整校验源字节；没有电源故障或文件系统损坏验收。库 `extract(config)` 保持无状态执行；显式使用 `extract_with_state` 的嵌入方须在状态修复、任务登记与提取全过程持有 `recovery::ProcessLock` 的工作及输出锁。
 
 ## 日志
 

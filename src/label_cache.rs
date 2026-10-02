@@ -11,7 +11,7 @@ use png::{BitDepth, ColorType, Decoder};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    config::{LoadedConfig, source_fingerprint},
+    config::LoadedConfig,
     discovery::{SceneMetadata, discover},
 };
 
@@ -71,7 +71,7 @@ fn prepare_labels_inner(config: &LoadedConfig) -> Result<PreparedLabels, String>
                     scene.scene_id,
                     std::process::id()
                 ));
-                let write_result = write_label(&temporary, scene, &class_by_rgb, max_id);
+                let write_result = write_label(config, &temporary, scene, &class_by_rgb, max_id);
                 if let Err(error) = write_result {
                     let _ = fs::remove_file(&temporary);
                     return Err(error);
@@ -184,6 +184,7 @@ fn cache_valid(
 }
 
 fn write_label(
+    config: &LoadedConfig,
     path: &Path,
     scene: &SceneMetadata,
     mapping: &BTreeMap<[u8; 3], u16>,
@@ -257,7 +258,7 @@ fn write_label(
         .finish()
         .map_err(|e| format!("finish PNG {}: {e}", scene.label.path.display()))?;
     drop(output);
-    let after = source_fingerprint(&scene.image.path, &scene.label.path)?;
+    let after = config.source_fingerprint(&scene.image.path, &scene.label.path)?;
     if after != scene.source_fingerprint {
         return Err(format!(
             "source changed during label conversion: {}",
@@ -334,6 +335,7 @@ where
                 .map_err(|e| format!("label band: {e}"))?
                 .write((0, start as isize), (width, count), &mut buffer)
                 .map_err(|e| format!("write label rows {start}..{}: {e}", y + 1))?;
+            crate::logging::raster_write(&buffer);
         }
     }
     if reader
@@ -400,7 +402,10 @@ where
                 .map_err(|e| format!("label band: {e}"))?;
             let mut buffer = band
                 .read_as::<T>((0, y as isize), (width, 1), (width, 1), None)
-                .map_err(|e| format!("read interlaced cache row {y}: {e}"))?;
+                .inspect(crate::logging::raster_read)
+                .map_err(|e| {
+                    crate::logging::gdal_read_error(format!("read interlaced cache row {y}: {e}"))
+                })?;
             for (i, pixel) in row.data().chunks_exact(channels).enumerate() {
                 let rgb = [pixel[0], pixel[1], pixel[2]];
                 let id = match mapping.get(&rgb) {
@@ -421,6 +426,7 @@ where
             }
             band.write((0, y as isize), (width, 1), &mut buffer)
                 .map_err(|e| format!("write interlaced cache row {y}: {e}"))?;
+            crate::logging::raster_write(&buffer);
         }
     }
     if reader

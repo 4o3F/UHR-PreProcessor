@@ -482,7 +482,8 @@ fn validate_raster_pair(
     }
     let values = actual
         .read_as::<u16>((0, 0), size, size, None)
-        .map_err(|e| format!("read delivered label: {e}"))?;
+        .inspect(crate::logging::raster_read)
+        .map_err(|e| crate::logging::gdal_read_error(format!("read delivered label: {e}")))?;
     let mut histogram = vec![0u64; config.classes.len()];
     for id in values.data() {
         let count = histogram
@@ -539,7 +540,8 @@ fn measure_nodata_ratio(source: &Dataset, task: &ExtractionTask) -> Result<f64, 
                 .open_mask_band()
                 .map_err(|e| format!("open mask: {e}"))?
                 .read_as::<u8>(origin, size, size, None)
-                .map_err(|e| format!("read mask: {e}"))?;
+                .inspect(crate::logging::raster_read)
+                .map_err(|e| crate::logging::gdal_read_error(format!("read mask: {e}")))?;
             for (dst, value) in invalid.iter_mut().zip(mask.data()) {
                 *dst |= *value == 0;
             }
@@ -549,7 +551,10 @@ fn measure_nodata_ratio(source: &Dataset, task: &ExtractionTask) -> Result<f64, 
                 if let Some(nodata) = band.no_data_value_u64() {
                     let values = band
                         .read_as::<u64>(origin, size, size, None)
-                        .map_err(|e| format!("read UInt64 nodata: {e}"))?;
+                        .inspect(crate::logging::raster_read)
+                        .map_err(|e| {
+                            crate::logging::gdal_read_error(format!("read UInt64 nodata: {e}"))
+                        })?;
                     for (dst, value) in invalid.iter_mut().zip(values.data()) {
                         *dst |= *value == nodata;
                     }
@@ -559,7 +564,10 @@ fn measure_nodata_ratio(source: &Dataset, task: &ExtractionTask) -> Result<f64, 
                 if let Some(nodata) = band.no_data_value_i64() {
                     let values = band
                         .read_as::<i64>(origin, size, size, None)
-                        .map_err(|e| format!("read Int64 nodata: {e}"))?;
+                        .inspect(crate::logging::raster_read)
+                        .map_err(|e| {
+                            crate::logging::gdal_read_error(format!("read Int64 nodata: {e}"))
+                        })?;
                     for (dst, value) in invalid.iter_mut().zip(values.data()) {
                         *dst |= *value == nodata;
                     }
@@ -569,7 +577,8 @@ fn measure_nodata_ratio(source: &Dataset, task: &ExtractionTask) -> Result<f64, 
                 let nodata = band.no_data_value();
                 let values = band
                     .read_as::<f64>(origin, size, size, None)
-                    .map_err(|e| format!("read nodata: {e}"))?;
+                    .inspect(crate::logging::raster_read)
+                    .map_err(|e| crate::logging::gdal_read_error(format!("read nodata: {e}")))?;
                 for (dst, value) in invalid.iter_mut().zip(values.data()) {
                     *dst |= value.is_nan() || nodata.is_some_and(|nd| *value == nd);
                 }
@@ -643,10 +652,16 @@ fn same_typed<T: SameValue>(
             size,
             None,
         )
-        .map_err(|e| format!("read source validation window: {e}"))?;
+        .inspect(crate::logging::raster_read)
+        .map_err(|e| {
+            crate::logging::gdal_read_error(format!("read source validation window: {e}"))
+        })?;
     let got = actual
         .read_as::<T>((0, 0), size, size, None)
-        .map_err(|e| format!("read output validation window: {e}"))?;
+        .inspect(crate::logging::raster_read)
+        .map_err(|e| {
+            crate::logging::gdal_read_error(format!("read output validation window: {e}"))
+        })?;
     Ok(expected
         .data()
         .iter()

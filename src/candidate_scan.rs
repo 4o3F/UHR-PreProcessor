@@ -154,7 +154,7 @@ fn scan_inner(config: &LoadedConfig) -> Result<ScanSummary, String> {
         )?;
     }
     for scene in &catalogue.scenes {
-        let current = crate::config::source_fingerprint(&scene.image.path, &scene.label.path)?;
+        let current = config.source_fingerprint(&scene.image.path, &scene.label.path)?;
         if current != scene.source_fingerprint {
             return Err(format!(
                 "source changed during candidate scan: {}",
@@ -272,8 +272,12 @@ where
                             (config.patch_width as usize, config.patch_height as usize),
                             None,
                         )
+                        .inspect(crate::logging::raster_read)
                         .map_err(|e| {
-                            format!("read label window {} ({x},{y}): {e}", scene.scene_id)
+                            crate::logging::gdal_read_error(format!(
+                                "read label window {} ({x},{y}): {e}",
+                                scene.scene_id
+                            ))
                         })?;
                     let mut histogram = vec![0u64; config.classes.len()];
                     for value in buffer.data() {
@@ -378,6 +382,14 @@ where
                         }
                     }
 
+                    crate::logging::work_item(
+                        "scan",
+                        if accepted {
+                            "accepted"
+                        } else {
+                            "REJECTED_LOW_VALID_RATIO"
+                        },
+                    );
                     tracing::debug!(accepted, valid_ratio, "candidate inspected");
                     Ok(())
                 },

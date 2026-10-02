@@ -1,0 +1,3636 @@
+{
+  "date": "2026-10-02",
+  "acceptance": "passed",
+  "scope": "controlled local fixtures, 3/4/5 bands and UInt16/Byte/Float32; checksum mode; not real satellite pressure",
+  "base_commit": "088696afc8853c6e085a3a0a7460b26f7c0aa16b",
+  "report_path": "/home/f4o3/ResearchProjects/UHR-PreProcessor/.work/pressure/p3.4-synthetic-giiwjizm/benchmark",
+  "cli_sha256": "f10504eaba0bae672b6612fbb4b487df9685e5125e6bef6325b3e63d4e4bc678",
+  "dry_run_stats": {
+    "candidate_class_histogram": [
+      0,
+      12288
+    ],
+    "candidate_count": 192,
+    "classes": [
+      {
+        "id": 0,
+        "name": "background",
+        "rgb": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "id": 1,
+        "name": "target",
+        "rgb": [
+          255,
+          0,
+          0
+        ]
+      }
+    ],
+    "config_hash": "ac699fc4f1226bb5726e7d49dceb3a4154673eaab6d164359b0d1ceb0b03ed1e",
+    "empty_required_splits": [],
+    "estimated_accepted_count": 170,
+    "estimated_augmentation_expansion_ratio": 1.0,
+    "estimated_augmented_count": 0,
+    "estimated_guard_discard_count": 22,
+    "fingerprint_mode": "checksum",
+    "histogram_unit": "pixels across patch windows; overlap may count the same source pixel more than once",
+    "image_nodata_evaluated": false,
+    "per_split": {
+      "test": {
+        "class_histogram": [
+          0,
+          576
+        ],
+        "class_ratio": [
+          0.0,
+          1.0
+        ],
+        "planned_patch_count": 9
+      },
+      "train": {
+        "class_histogram": [
+          0,
+          9728
+        ],
+        "class_ratio": [
+          0.0,
+          1.0
+        ],
+        "planned_patch_count": 152
+      },
+      "val": {
+        "class_histogram": [
+          0,
+          576
+        ],
+        "class_ratio": [
+          0.0,
+          1.0
+        ],
+        "planned_patch_count": 9
+      }
+    },
+    "plan_sha256": "4ef8b20054f09ad0afe4de9e5cb09e13adfd136a0649b32afd48ae61f7b68909",
+    "planned_class_histogram": [
+      0,
+      10880
+    ],
+    "planned_class_ratio": [
+      0.0,
+      1.0
+    ],
+    "planned_count": 170,
+    "rejected_count": 22,
+    "rejection_reasons": {
+      "REJECTED_CROSS_SPLIT_BOUNDARY": 22
+    },
+    "scene_count": 3,
+    "schema_version": 1,
+    "source_fingerprints": [
+      [
+        "scene0",
+        "5d58985ef6b8e2931fedb562ce2c1b71516b6788d7ddbbc696779e768172b743"
+      ],
+      [
+        "scene1",
+        "91cb9ef8e0421c8d75f34d34d0233965cba761c7e849ef045f4f61b25c47d826"
+      ],
+      [
+        "scene2",
+        "3c11c3421e904778db75369c721c1a753fbce6b9a95dd924778841055e80e1aa"
+      ]
+    ],
+    "split_counts": [
+      152,
+      9,
+      9
+    ],
+    "stage": "dataset_plan",
+    "storage_estimate": {
+      "basis": "uncompressed planned pixels, up to one byte/pixel internal image mask; codec compression, raster headers, manifests and filesystem overhead are excluded; not an exact disk-space bound",
+      "label_cache_bytes_on_disk": 1584,
+      "mask_pixel_bytes_upper_bound": 10880,
+      "uncompressed_image_pixel_bytes": 94720,
+      "uncompressed_label_pixel_bytes": 10880,
+      "uncompressed_patch_pixel_bytes": 105600,
+      "uncompressed_patch_pixel_bytes_with_mask_upper_bound": 116480
+    }
+  },
+  "pressure_report": {
+    "acceptance": "passed",
+    "cli_sha256": "f10504eaba0bae672b6612fbb4b487df9685e5125e6bef6325b3e63d4e4bc678",
+    "config_hash": "ac699fc4f1226bb5726e7d49dceb3a4154673eaab6d164359b0d1ceb0b03ed1e",
+    "configuration": "/home/f4o3/ResearchProjects/UHR-PreProcessor/.work/pressure/p3.4-synthetic-giiwjizm/config.toml",
+    "cpu": "processor\t: 0\nvendor_id\t: GenuineIntel\ncpu family\t: 6\nmodel\t\t: 183\nmodel name\t: Intel(R) Core(TM) i7-14700HX\nstepping\t: 1\nmicrocode\t: 0xffffffff\ncpu MHz\t\t: 2303.997\ncache size\t: 33792 KB\nphysical id\t: 0\nsiblings\t: 4\ncore id\t\t: 0\ncpu cores\t: 2\napicid\t\t: 0\ninitial apicid\t: 0\nfpu\t\t: yes\nfpu_exception\t: yes\ncpuid level\t: 28\nwp\t\t: yes\nflags\t\t: fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ss ht syscall nx pdpe1gb rdtscp lm constant_tsc rep_good nopl xtopology tsc_reliable nonstop_tsc cpuid tsc_known_freq pni pclmulqdq vmx ssse3 fma cx16 pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand hypervisor lahf_lm abm 3dnowprefetch ssbd ibrs ibpb stibp ibrs_enhanced tpr_shadow ept vpid ept_ad fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid rdseed adx smap clflushopt clwb sha_ni xsaveopt xsavec xgetbv1 xsaves avx_vnni vnmi umip waitpkg gfni vaes vpclmulqdq rdpid movdiri movdir64b fsrm md_clear serialize ibt flush_l1d arch_capabilities\nvmx flags\t: vnmi invvpid ept_x_only ept_ad ept_1gb tsc_offset vtpr ept vpid unrestricted_guest ept_mode_based_exec tsc_scaling usr_wait_pause\nbugs\t\t: spectre_v1 spectre_v2 spec_store_bypass swapgs retbleed eibrs_pbrsb rfds bhi spectre_v2_user\nbogomips\t: 4607.99\nclflush size\t: 64\ncache_alignment\t: 64\naddress sizes\t: 39 bits physical, 48 bits virtual\npower management:\n\nprocessor\t: 1\nvendor_id\t: GenuineIntel\ncpu family\t: 6\nmodel\t\t: 183\nmodel name\t: Intel(R) Core(TM) i7-14700HX\nstepping\t: 1\nmicrocode\t: 0xffffffff\ncpu MHz\t\t: 2303.997\ncache size\t: 33792 KB\nphysical id\t: 0\nsiblings\t: 4\ncore id\t\t: 0\ncpu cores\t: 2\napicid\t\t: 1\ninitial apicid\t: 1\nfpu\t\t: yes\nfpu_exception\t: yes\ncpuid level\t: 28\nwp\t\t: yes\nflags\t\t: fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ss ht syscall nx pdpe1gb rdtscp lm constant_tsc rep_good nopl xtopology tsc_reliable nonstop_tsc cpuid tsc_known_freq pni pclmulqdq vmx ssse3 fma cx16 pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand hypervisor lahf_lm abm 3dnowprefetch ssbd ibrs ibpb stibp ibrs_enhanced tpr_shadow ept vpid ept_ad fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid rdseed adx smap clflushopt clwb sha_ni xsaveopt xsavec xgetbv1 xsaves avx_vnni vnmi umip waitpkg gfni vaes vpclmulqdq rdpid movdiri movdir64b fsrm md_clear serialize ibt flush_l1d arch_capabilities\nvmx flags\t: vnmi invvpid ept_x_only ept_ad ept_1gb tsc_offset vtpr ept vpid unrestricted_guest ept_mode_based_exec tsc_scaling usr_wait_pause\nbugs\t\t: spectre_v1 spectre_v2 spec_store_bypass swapgs retbleed eibrs_pbrsb rfds bhi spectre_v2_user\nbogomips\t: 4607.99\nclflush size\t: 64\ncache_alignment\t: 64\naddress sizes\t: 39 bits physical, 48 bits virtual\npower management:\n\nprocessor\t: 2\nvendor_id\t: GenuineIntel\ncpu family\t: 6\nmodel\t\t: 183\nmodel name\t: Intel(R) Core(TM) i7-14700HX\nstepping\t: 1\nmicrocode\t: 0xffffffff\ncpu MHz\t\t: 2303.997\ncache size\t: 33792 KB\nphysical id\t: 0\nsiblings\t: 4\ncore id\t\t: 1\ncpu cores\t: 2\napicid\t\t: 2\ninitial apicid\t: 2\nfpu\t\t: yes\nfpu_exception\t: yes\ncpuid level\t: 28\nwp\t\t: yes\nflags\t\t: fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ss ht syscall nx pdpe1gb rdtscp lm constant_tsc rep_good nopl xtopology tsc_reliable nonstop_tsc cpuid tsc_known_freq pni pclmulqdq vmx ssse3 fma cx16 pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand hypervisor lahf_lm abm 3dnowprefetch ssbd ibrs ibpb stibp ibrs_enhanced tpr_shadow ept vpid ept_ad fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid rdseed adx smap clflushopt clwb sha_ni xsaveopt xsavec xgetbv1 xsaves avx_vnni vnmi umip waitpkg gfni vaes vpclmulqdq rdpid movdiri movdir64b fsrm md_clear serialize ibt flush_l1d arch_capabilities\nvmx flags\t: vnmi invvpid ept_x_only ept_ad ept_1gb tsc_offset vtpr ept vpid unrestricted_guest ept_mode_based_exec tsc_scaling usr_wait_pause\nbugs\t\t: spectre_v1 spectre_v2 spec_store_bypass swapgs retbleed eibrs_pbrsb rfds bhi spectre_v2_user\nbogomips\t: 4607.99\nclflush size\t: 64\ncache_alignment\t: 64\naddress sizes\t: 39 bits physical, 48 bits virtual\npower management:\n\nprocessor\t: 3\nvendor_id\t: GenuineIntel\ncpu family\t: 6\nmodel\t\t: 183\nmodel name\t: Intel(R) Core(TM) i7-14700HX\nstepping\t: 1\nmicrocode\t: 0xffffffff\ncpu MHz\t\t: 2303.997\ncache size\t: 33792 KB\nphysical id\t: 0\nsiblings\t: 4\ncore id\t\t: 1\ncpu cores\t: 2\napicid\t\t: 3\ninitial apicid\t: 3\nfpu\t\t: yes\nfpu_exception\t: yes\ncpuid level\t: 28\nwp\t\t: yes\nflags\t\t: fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ss ht syscall nx pdpe1gb rdtscp lm constant_tsc rep_good nopl xtopology tsc_reliable nonstop_tsc cpuid tsc_known_freq pni pclmulqdq vmx ssse3 fma cx16 pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand hypervisor lahf_lm abm 3dnowprefetch ssbd ibrs ibpb stibp ibrs_enhanced tpr_shadow ept vpid ept_ad fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid rdseed adx smap clflushopt clwb sha_ni xsaveopt xsavec xgetbv1 xsaves avx_vnni vnmi umip waitpkg gfni vaes vpclmulqdq rdpid movdiri movdir64b fsrm md_clear serialize ibt flush_l1d arch_capabilities\nvmx flags\t: vnmi invvpid ept_x_only ept_ad ept_1gb tsc_offset vtpr ept vpid unrestricted_guest ept_mode_based_exec tsc_scaling usr_wait_pause\nbugs\t\t: spectre_v1 spectre_v2 spec_store_bypass swapgs retbleed eibrs_pbrsb rfds bhi spectre_v2_user\nbogomips\t: 4607.99\nclflush size\t: 64\ncache_alignment\t: 64\naddress sizes\t: 39 bits physical, 48 bits virtual\npower management:\n\n",
+    "gdal_version": "3.8.4",
+    "kernel": "Linux 6.18.33.2-microsoft-standard-WSL2\n",
+    "measurements": [
+      {
+        "base_plan_sha256": "4ef8b20054f09ad0afe4de9e5cb09e13adfd136a0649b32afd48ae61f7b68909",
+        "base_tasks": 170,
+        "controlled_buffers_bounded": true,
+        "dataset_digest_excluding_run_json": "2fbd6ab6087bbb0eae70974b9d5961d3121c80641e7ee0666bac759588c65cbb",
+        "exit_gauges_zero": true,
+        "extract": {
+          "benchmark": {
+            "augmentation_samples_per_second": null,
+            "augmentation_scope": "not implemented until Phase 4",
+            "candidate_scan_patches_per_second": null,
+            "decoded_read_mib_per_second": 0.34529992682067606,
+            "decoded_write_mib_per_second": 0.08063322466966337,
+            "gdal_read_errors": 0.0,
+            "image_extraction_patches_per_second": 124.33832969296608,
+            "io_basis": "SDK decoded RasterIO buffer bytes, including repeat reads and dtype conversion; not compressed bytes or device bandwidth",
+            "rejected_counts": null
+          },
+          "resource": {
+            "cpu_percent": "48%",
+            "exit_code": 0,
+            "input_blocks": 0,
+            "output_blocks": 2040,
+            "peak_rss_kib": 67000,
+            "system_seconds": 0.02,
+            "user_seconds": 0.06,
+            "wall_seconds": 0.18
+          },
+          "sdk_metrics": {
+            "uhr.command.duration_seconds": [
+              {
+                "attributes": {
+                  "command": "extract",
+                  "outcome": "success"
+                },
+                "count": 1,
+                "max": 0.158792543,
+                "min": 0.158792543,
+                "sum": 0.158792543
+              }
+            ],
+            "uhr.commands": [
+              {
+                "attributes": {
+                  "command": "extract",
+                  "outcome": "success"
+                },
+                "value": 1
+              }
+            ],
+            "uhr.manifest.buffered_bytes": [
+              {
+                "attributes": {},
+                "value": 0
+              }
+            ],
+            "uhr.manifest.buffered_rows": [
+              {
+                "attributes": {},
+                "value": 0
+              }
+            ],
+            "uhr.manifest.row_limit": [
+              {
+                "attributes": {},
+                "value": 138
+              }
+            ],
+            "uhr.manifest.sampled_bytes": [
+              {
+                "attributes": {},
+                "count": 19,
+                "max": 92584.0,
+                "min": 0.0,
+                "sum": 355182.0
+              }
+            ],
+            "uhr.manifest.sampled_rows": [
+              {
+                "attributes": {},
+                "count": 19,
+                "max": 16.0,
+                "min": 0.0,
+                "sum": 152.0
+              }
+            ],
+            "uhr.patch.attempts": [
+              {
+                "attributes": {
+                  "outcome": "completed"
+                },
+                "value": 16
+              }
+            ],
+            "uhr.pipeline.admitted_bytes": [
+              {
+                "attributes": {},
+                "count": 33,
+                "max": 1721304.0,
+                "min": 0.0,
+                "sum": 41450192.0
+              }
+            ],
+            "uhr.pipeline.admitted_chunks": [
+              {
+                "attributes": {},
+                "count": 33,
+                "max": 3.0,
+                "min": 0.0,
+                "sum": 74.0
+              }
+            ],
+            "uhr.pipeline.capacity_bytes": [
+              {
+                "attributes": {},
+                "value": 67951228
+              }
+            ],
+            "uhr.pipeline.inflight_bytes": [
+              {
+                "attributes": {},
+                "value": 0
+              }
+            ],
+            "uhr.pipeline.memory_budget_bytes": [
+              {
+                "attributes": {},
+                "value": 134217728
+              }
+            ],
+            "uhr.pipeline.outstanding_chunks": [
+              {
+                "attributes": {},
+                "value": 0
+              }
+            ],
+            "uhr.pipeline.wait_seconds": [
+              {
+                "attributes": {
+                  "queue": "task"
+                },
+                "count": 16,
+                "max": 7.95e-07,
+                "min": 3.2e-08,
+                "sum": 6.932000000000001e-06
+              },
+              {
+                "attributes": {
+                  "queue": "write"
+                },
+                "count": 16,
+                "max": 2.5002e-05,
+                "min": 4.183e-06,
+                "sum": 0.00021188299999999998
+              },
+              {
+                "attributes": {
+                  "queue": "collect"
+                },
+                "count": 16,
+                "max": 0.014050511,
+                "min": 0.006265409,
+                "sum": 0.122555701
+              }
+            ],
+            "uhr.raster.decoded_read_bytes": [
+              {
+                "attributes": {},
+                "value": 46592
+              }
+            ],
+            "uhr.raster.decoded_write_bytes": [
+              {
+                "attributes": {},
+                "value": 10880
+              }
+            ],
+            "uhr.stage.duration_seconds": [
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "extract"
+                },
+                "count": 1,
+                "max": 0.128681156,
+                "min": 0.128681156,
+                "sum": 0.128681156
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "output-lock"
+                },
+                "count": 1,
+                "max": 1.0321e-05,
+                "min": 1.0321e-05,
+                "sum": 1.0321e-05
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "extraction-budget"
+                },
+                "count": 1,
+                "max": 1.3783e-05,
+                "min": 1.3783e-05,
+                "sum": 1.3783e-05
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "workspace-lock"
+                },
+                "count": 1,
+                "max": 3.0541e-05,
+                "min": 3.0541e-05,
+                "sum": 3.0541e-05
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "config"
+                },
+                "count": 1,
+                "max": 0.000150461,
+                "min": 0.000150461,
+                "sum": 0.000150461
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "discover"
+                },
+                "count": 2,
+                "max": 0.012160807,
+                "min": 0.001709711,
+                "sum": 0.013870517999999998
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "state-tasks"
+                },
+                "count": 1,
+                "max": 0.002008932,
+                "min": 0.002008932,
+                "sum": 0.002008932
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "state-snapshot"
+                },
+                "count": 1,
+                "max": 0.001781261,
+                "min": 0.001781261,
+                "sum": 0.001781261
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "state-open"
+                },
+                "count": 1,
+                "max": 0.006450454,
+                "min": 0.006450454,
+                "sum": 0.006450454
+              }
+            ],
+            "uhr.stages": [
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "output-lock"
+                },
+                "value": 1
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "state-open"
+                },
+                "value": 1
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "extract"
+                },
+                "value": 1
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "state-tasks"
+                },
+                "value": 1
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "workspace-lock"
+                },
+                "value": 1
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "config"
+                },
+                "value": 1
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "discover"
+                },
+                "value": 2
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "extraction-budget"
+                },
+                "value": 1
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "state-snapshot"
+                },
+                "value": 1
+              }
+            ],
+            "uhr.work.items": [
+              {
+                "attributes": {
+                  "outcome": "COMPLETED",
+                  "stage": "extract"
+                },
+                "value": 16
+              }
+            ]
+          }
+        },
+        "extraction_patches_per_second": 124.33832969296608,
+        "identical_across_workers": true,
+        "max_inflight_byte_capacity_fraction": 0.0253314627367735,
+        "max_outstanding_capacity_fraction": 1.0,
+        "output_bytes": 46133,
+        "output_mb_per_second": 0.34189821265492465,
+        "passed": true,
+        "plan_sha256": "497d7e23cc48a1a9e442e2a9147f1bfb381e57e38b4f81b3c943b434c72ae061",
+        "planned_tasks": 16,
+        "rss_bound_kib": 196608,
+        "stats": {
+          "accepted_count": 16,
+          "candidate_count": 192,
+          "class_histogram": [
+            0,
+            1024
+          ],
+          "completed_count": 16,
+          "per_split": {
+            "test": {
+              "augmentation_expansion_ratio": 0.0,
+              "augmented_patch_count": 0,
+              "base_patch_count": 1,
+              "class_histogram": [
+                0,
+                64
+              ],
+              "class_ratio": [
+                0.0,
+                1.0
+              ],
+              "nodata_ratio_distribution": [
+                1,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "patch_count": 1,
+              "pixel_count": 64,
+              "valid_ratio_distribution": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                1
+              ]
+            },
+            "train": {
+              "augmentation_expansion_ratio": 0.0,
+              "augmented_patch_count": 0,
+              "base_patch_count": 14,
+              "class_histogram": [
+                0,
+                896
+              ],
+              "class_ratio": [
+                0.0,
+                1.0
+              ],
+              "nodata_ratio_distribution": [
+                14,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "patch_count": 14,
+              "pixel_count": 896,
+              "valid_ratio_distribution": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                14
+              ]
+            },
+            "val": {
+              "augmentation_expansion_ratio": 0.0,
+              "augmented_patch_count": 0,
+              "base_patch_count": 1,
+              "class_histogram": [
+                0,
+                64
+              ],
+              "class_ratio": [
+                0.0,
+                1.0
+              ],
+              "nodata_ratio_distribution": [
+                1,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "patch_count": 1,
+              "pixel_count": 64,
+              "valid_ratio_distribution": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                1
+              ]
+            }
+          },
+          "planned_count": 16,
+          "ratio_distribution_bins": "[0.0,0.1),...,[0.8,0.9),[0.9,1.0]",
+          "rejected_count": 176,
+          "rejected_nodata_count": 0,
+          "rejection_reasons": {
+            "BENCHMARK_NOT_SELECTED": 154,
+            "REJECTED_CROSS_SPLIT_BOUNDARY": 22,
+            "REJECTED_IMAGE_NODATA": 0
+          },
+          "scene_count": 3,
+          "schema_version": 1,
+          "split_counts": [
+            14,
+            1,
+            1
+          ]
+        },
+        "utilization_basis": "admitted chunks include queued, executing and completed-but-uncollected work; these fractions are not individual FIFO queue lengths",
+        "validate_base": {
+          "benchmark": {
+            "augmentation_samples_per_second": null,
+            "augmentation_scope": "not implemented until Phase 4",
+            "candidate_scan_patches_per_second": null,
+            "decoded_read_mib_per_second": 2.022499559535521,
+            "decoded_write_mib_per_second": 0.0,
+            "gdal_read_errors": 0.0,
+            "image_extraction_patches_per_second": null,
+            "io_basis": "SDK decoded RasterIO buffer bytes, including repeat reads and dtype conversion; not compressed bytes or device bandwidth",
+            "rejected_counts": null
+          },
+          "resource": {
+            "cpu_percent": "84%",
+            "exit_code": 0,
+            "input_blocks": 0,
+            "output_blocks": 200,
+            "peak_rss_kib": 61684,
+            "system_seconds": 0.01,
+            "user_seconds": 0.04,
+            "wall_seconds": 0.06
+          },
+          "sdk_metrics": {
+            "uhr.command.duration_seconds": [
+              {
+                "attributes": {
+                  "command": "validate-base",
+                  "outcome": "success"
+                },
+                "count": 1,
+                "max": 0.039234205,
+                "min": 0.039234205,
+                "sum": 0.039234205
+              }
+            ],
+            "uhr.commands": [
+              {
+                "attributes": {
+                  "command": "validate-base",
+                  "outcome": "success"
+                },
+                "value": 1
+              }
+            ],
+            "uhr.raster.decoded_read_bytes": [
+              {
+                "attributes": {},
+                "value": 37760
+              }
+            ],
+            "uhr.stage.duration_seconds": [
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "config"
+                },
+                "count": 1,
+                "max": 0.000130564,
+                "min": 0.000130564,
+                "sum": 0.000130564
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "discover"
+                },
+                "count": 2,
+                "max": 0.011550813,
+                "min": 0.001504953,
+                "sum": 0.013055766
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "state-snapshot"
+                },
+                "count": 1,
+                "max": 0.001911825,
+                "min": 0.001911825,
+                "sum": 0.001911825
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "state-open"
+                },
+                "count": 1,
+                "max": 0.000410329,
+                "min": 0.000410329,
+                "sum": 0.000410329
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "output-lock"
+                },
+                "count": 1,
+                "max": 6.278e-06,
+                "min": 6.278e-06,
+                "sum": 6.278e-06
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "validate-base"
+                },
+                "count": 1,
+                "max": 0.017805068,
+                "min": 0.017805068,
+                "sum": 0.017805068
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "workspace-lock"
+                },
+                "count": 1,
+                "max": 1.0136e-05,
+                "min": 1.0136e-05,
+                "sum": 1.0136e-05
+              }
+            ],
+            "uhr.stages": [
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "workspace-lock"
+                },
+                "value": 1
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "state-snapshot"
+                },
+                "value": 1
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "discover"
+                },
+                "value": 2
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "validate-base"
+                },
+                "value": 1
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "output-lock"
+                },
+                "value": 1
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "state-open"
+                },
+                "value": 1
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "config"
+                },
+                "value": 1
+              }
+            ]
+          }
+        },
+        "workers": 1
+      },
+      {
+        "base_plan_sha256": "4ef8b20054f09ad0afe4de9e5cb09e13adfd136a0649b32afd48ae61f7b68909",
+        "base_tasks": 170,
+        "controlled_buffers_bounded": true,
+        "dataset_digest_excluding_run_json": "2fbd6ab6087bbb0eae70974b9d5961d3121c80641e7ee0666bac759588c65cbb",
+        "exit_gauges_zero": true,
+        "extract": {
+          "benchmark": {
+            "augmentation_samples_per_second": null,
+            "augmentation_scope": "not implemented until Phase 4",
+            "candidate_scan_patches_per_second": null,
+            "decoded_read_mib_per_second": 0.3971173963810972,
+            "decoded_write_mib_per_second": 0.09273345794613534,
+            "gdal_read_errors": 0.0,
+            "image_extraction_patches_per_second": 142.99717411665708,
+            "io_basis": "SDK decoded RasterIO buffer bytes, including repeat reads and dtype conversion; not compressed bytes or device bandwidth",
+            "rejected_counts": null
+          },
+          "resource": {
+            "cpu_percent": "63%",
+            "exit_code": 0,
+            "input_blocks": 0,
+            "output_blocks": 1680,
+            "peak_rss_kib": 67720,
+            "system_seconds": 0.02,
+            "user_seconds": 0.08,
+            "wall_seconds": 0.16
+          },
+          "sdk_metrics": {
+            "uhr.command.duration_seconds": [
+              {
+                "attributes": {
+                  "command": "extract",
+                  "outcome": "success"
+                },
+                "count": 1,
+                "max": 0.137224341,
+                "min": 0.137224341,
+                "sum": 0.137224341
+              }
+            ],
+            "uhr.commands": [
+              {
+                "attributes": {
+                  "command": "extract",
+                  "outcome": "success"
+                },
+                "value": 1
+              }
+            ],
+            "uhr.manifest.buffered_bytes": [
+              {
+                "attributes": {},
+                "value": 0
+              }
+            ],
+            "uhr.manifest.buffered_rows": [
+              {
+                "attributes": {},
+                "value": 0
+              }
+            ],
+            "uhr.manifest.row_limit": [
+              {
+                "attributes": {},
+                "value": 138
+              }
+            ],
+            "uhr.manifest.sampled_bytes": [
+              {
+                "attributes": {},
+                "count": 19,
+                "max": 92584.0,
+                "min": 0.0,
+                "sum": 355182.0
+              }
+            ],
+            "uhr.manifest.sampled_rows": [
+              {
+                "attributes": {},
+                "count": 19,
+                "max": 16.0,
+                "min": 0.0,
+                "sum": 152.0
+              }
+            ],
+            "uhr.patch.attempts": [
+              {
+                "attributes": {
+                  "outcome": "completed"
+                },
+                "value": 16
+              }
+            ],
+            "uhr.pipeline.admitted_bytes": [
+              {
+                "attributes": {},
+                "count": 33,
+                "max": 3422128.0,
+                "min": 0.0,
+                "sum": 81701648.0
+              }
+            ],
+            "uhr.pipeline.admitted_chunks": [
+              {
+                "attributes": {},
+                "count": 33,
+                "max": 6.0,
+                "min": 0.0,
+                "sum": 146.0
+              }
+            ],
+            "uhr.pipeline.capacity_bytes": [
+              {
+                "attributes": {},
+                "value": 65854076
+              }
+            ],
+            "uhr.pipeline.inflight_bytes": [
+              {
+                "attributes": {},
+                "value": 0
+              }
+            ],
+            "uhr.pipeline.memory_budget_bytes": [
+              {
+                "attributes": {},
+                "value": 134217728
+              }
+            ],
+            "uhr.pipeline.outstanding_chunks": [
+              {
+                "attributes": {},
+                "value": 0
+              }
+            ],
+            "uhr.pipeline.wait_seconds": [
+              {
+                "attributes": {
+                  "queue": "collect"
+                },
+                "count": 16,
+                "max": 0.024959422,
+                "min": 4.33e-07,
+                "sum": 0.105863697
+              },
+              {
+                "attributes": {
+                  "queue": "write"
+                },
+                "count": 16,
+                "max": 1.7418e-05,
+                "min": 4.92e-07,
+                "sum": 0.000100593
+              },
+              {
+                "attributes": {
+                  "queue": "task"
+                },
+                "count": 16,
+                "max": 4.174e-05,
+                "min": 2.4e-08,
+                "sum": 4.6409e-05
+              }
+            ],
+            "uhr.raster.decoded_read_bytes": [
+              {
+                "attributes": {},
+                "value": 46592
+              }
+            ],
+            "uhr.raster.decoded_write_bytes": [
+              {
+                "attributes": {},
+                "value": 10880
+              }
+            ],
+            "uhr.stage.duration_seconds": [
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "extraction-budget"
+                },
+                "count": 1,
+                "max": 1.3942e-05,
+                "min": 1.3942e-05,
+                "sum": 1.3942e-05
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "output-lock"
+                },
+                "count": 1,
+                "max": 2.06e-05,
+                "min": 2.06e-05,
+                "sum": 2.06e-05
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "discover"
+                },
+                "count": 2,
+                "max": 0.011605592,
+                "min": 0.001716896,
+                "sum": 0.013322488
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "state-tasks"
+                },
+                "count": 1,
+                "max": 0.003095229,
+                "min": 0.003095229,
+                "sum": 0.003095229
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "state-snapshot"
+                },
+                "count": 1,
+                "max": 0.001988285,
+                "min": 0.001988285,
+                "sum": 0.001988285
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "config"
+                },
+                "count": 1,
+                "max": 0.000134914,
+                "min": 0.000134914,
+                "sum": 0.000134914
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "extract"
+                },
+                "count": 1,
+                "max": 0.111890323,
+                "min": 0.111890323,
+                "sum": 0.111890323
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "workspace-lock"
+                },
+                "count": 1,
+                "max": 1.0159e-05,
+                "min": 1.0159e-05,
+                "sum": 1.0159e-05
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "state-open"
+                },
+                "count": 1,
+                "max": 0.000342045,
+                "min": 0.000342045,
+                "sum": 0.000342045
+              }
+            ],
+            "uhr.stages": [
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "extraction-budget"
+                },
+                "value": 1
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "config"
+                },
+                "value": 1
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "state-snapshot"
+                },
+                "value": 1
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "extract"
+                },
+                "value": 1
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "state-tasks"
+                },
+                "value": 1
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "workspace-lock"
+                },
+                "value": 1
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "state-open"
+                },
+                "value": 1
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "output-lock"
+                },
+                "value": 1
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "discover"
+                },
+                "value": 2
+              }
+            ],
+            "uhr.work.items": [
+              {
+                "attributes": {
+                  "outcome": "COMPLETED",
+                  "stage": "extract"
+                },
+                "value": 16
+              }
+            ]
+          }
+        },
+        "extraction_patches_per_second": 142.99717411665708,
+        "identical_across_workers": true,
+        "max_inflight_byte_capacity_fraction": 0.05196531798578421,
+        "max_outstanding_capacity_fraction": 1.0,
+        "output_bytes": 46133,
+        "output_mb_per_second": 0.39320520362399464,
+        "passed": true,
+        "plan_sha256": "497d7e23cc48a1a9e442e2a9147f1bfb381e57e38b4f81b3c943b434c72ae061",
+        "planned_tasks": 16,
+        "rss_bound_kib": 196608,
+        "stats": {
+          "accepted_count": 16,
+          "candidate_count": 192,
+          "class_histogram": [
+            0,
+            1024
+          ],
+          "completed_count": 16,
+          "per_split": {
+            "test": {
+              "augmentation_expansion_ratio": 0.0,
+              "augmented_patch_count": 0,
+              "base_patch_count": 1,
+              "class_histogram": [
+                0,
+                64
+              ],
+              "class_ratio": [
+                0.0,
+                1.0
+              ],
+              "nodata_ratio_distribution": [
+                1,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "patch_count": 1,
+              "pixel_count": 64,
+              "valid_ratio_distribution": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                1
+              ]
+            },
+            "train": {
+              "augmentation_expansion_ratio": 0.0,
+              "augmented_patch_count": 0,
+              "base_patch_count": 14,
+              "class_histogram": [
+                0,
+                896
+              ],
+              "class_ratio": [
+                0.0,
+                1.0
+              ],
+              "nodata_ratio_distribution": [
+                14,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "patch_count": 14,
+              "pixel_count": 896,
+              "valid_ratio_distribution": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                14
+              ]
+            },
+            "val": {
+              "augmentation_expansion_ratio": 0.0,
+              "augmented_patch_count": 0,
+              "base_patch_count": 1,
+              "class_histogram": [
+                0,
+                64
+              ],
+              "class_ratio": [
+                0.0,
+                1.0
+              ],
+              "nodata_ratio_distribution": [
+                1,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "patch_count": 1,
+              "pixel_count": 64,
+              "valid_ratio_distribution": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                1
+              ]
+            }
+          },
+          "planned_count": 16,
+          "ratio_distribution_bins": "[0.0,0.1),...,[0.8,0.9),[0.9,1.0]",
+          "rejected_count": 176,
+          "rejected_nodata_count": 0,
+          "rejection_reasons": {
+            "BENCHMARK_NOT_SELECTED": 154,
+            "REJECTED_CROSS_SPLIT_BOUNDARY": 22,
+            "REJECTED_IMAGE_NODATA": 0
+          },
+          "scene_count": 3,
+          "schema_version": 1,
+          "split_counts": [
+            14,
+            1,
+            1
+          ]
+        },
+        "utilization_basis": "admitted chunks include queued, executing and completed-but-uncollected work; these fractions are not individual FIFO queue lengths",
+        "validate_base": {
+          "benchmark": {
+            "augmentation_samples_per_second": null,
+            "augmentation_scope": "not implemented until Phase 4",
+            "candidate_scan_patches_per_second": null,
+            "decoded_read_mib_per_second": 1.7279708027177862,
+            "decoded_write_mib_per_second": 0.0,
+            "gdal_read_errors": 0.0,
+            "image_extraction_patches_per_second": null,
+            "io_basis": "SDK decoded RasterIO buffer bytes, including repeat reads and dtype conversion; not compressed bytes or device bandwidth",
+            "rejected_counts": null
+          },
+          "resource": {
+            "cpu_percent": "86%",
+            "exit_code": 0,
+            "input_blocks": 0,
+            "output_blocks": 200,
+            "peak_rss_kib": 61604,
+            "system_seconds": 0.0,
+            "user_seconds": 0.06,
+            "wall_seconds": 0.07
+          },
+          "sdk_metrics": {
+            "uhr.command.duration_seconds": [
+              {
+                "attributes": {
+                  "command": "validate-base",
+                  "outcome": "success"
+                },
+                "count": 1,
+                "max": 0.049210394,
+                "min": 0.049210394,
+                "sum": 0.049210394
+              }
+            ],
+            "uhr.commands": [
+              {
+                "attributes": {
+                  "command": "validate-base",
+                  "outcome": "success"
+                },
+                "value": 1
+              }
+            ],
+            "uhr.raster.decoded_read_bytes": [
+              {
+                "attributes": {},
+                "value": 37760
+              }
+            ],
+            "uhr.stage.duration_seconds": [
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "validate-base"
+                },
+                "count": 1,
+                "max": 0.020839902,
+                "min": 0.020839902,
+                "sum": 0.020839902
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "config"
+                },
+                "count": 1,
+                "max": 0.00014443,
+                "min": 0.00014443,
+                "sum": 0.00014443
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "discover"
+                },
+                "count": 2,
+                "max": 0.016617575,
+                "min": 0.001640264,
+                "sum": 0.018257838999999998
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "state-snapshot"
+                },
+                "count": 1,
+                "max": 0.001878252,
+                "min": 0.001878252,
+                "sum": 0.001878252
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "output-lock"
+                },
+                "count": 1,
+                "max": 6.318e-06,
+                "min": 6.318e-06,
+                "sum": 6.318e-06
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "workspace-lock"
+                },
+                "count": 1,
+                "max": 1.0785e-05,
+                "min": 1.0785e-05,
+                "sum": 1.0785e-05
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "state-open"
+                },
+                "count": 1,
+                "max": 0.000479955,
+                "min": 0.000479955,
+                "sum": 0.000479955
+              }
+            ],
+            "uhr.stages": [
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "output-lock"
+                },
+                "value": 1
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "config"
+                },
+                "value": 1
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "state-open"
+                },
+                "value": 1
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "workspace-lock"
+                },
+                "value": 1
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "discover"
+                },
+                "value": 2
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "state-snapshot"
+                },
+                "value": 1
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "validate-base"
+                },
+                "value": 1
+              }
+            ]
+          }
+        },
+        "workers": 2
+      },
+      {
+        "base_plan_sha256": "4ef8b20054f09ad0afe4de9e5cb09e13adfd136a0649b32afd48ae61f7b68909",
+        "base_tasks": 170,
+        "controlled_buffers_bounded": true,
+        "dataset_digest_excluding_run_json": "002a4b4ff19730dba1b3bae67dc7ef9a07a97c77224b27726d77390a94754d23",
+        "exit_gauges_zero": true,
+        "extract": {
+          "benchmark": {
+            "augmentation_samples_per_second": null,
+            "augmentation_scope": "not implemented until Phase 4",
+            "candidate_scan_patches_per_second": null,
+            "decoded_read_mib_per_second": 0.291865765417206,
+            "decoded_write_mib_per_second": 0.07048151610694138,
+            "gdal_read_errors": 0.0,
+            "image_extraction_patches_per_second": 118.437862553449,
+            "io_basis": "SDK decoded RasterIO buffer bytes, including repeat reads and dtype conversion; not compressed bytes or device bandwidth",
+            "rejected_counts": null
+          },
+          "resource": {
+            "cpu_percent": "37%",
+            "exit_code": 0,
+            "input_blocks": 0,
+            "output_blocks": 5896,
+            "peak_rss_kib": 67672,
+            "system_seconds": 0.05,
+            "user_seconds": 0.17,
+            "wall_seconds": 0.59
+          },
+          "sdk_metrics": {
+            "uhr.command.duration_seconds": [
+              {
+                "attributes": {
+                  "command": "extract",
+                  "outcome": "success"
+                },
+                "count": 1,
+                "max": 0.576325622,
+                "min": 0.576325622,
+                "sum": 0.576325622
+              }
+            ],
+            "uhr.commands": [
+              {
+                "attributes": {
+                  "command": "extract",
+                  "outcome": "success"
+                },
+                "value": 1
+              }
+            ],
+            "uhr.manifest.buffered_bytes": [
+              {
+                "attributes": {},
+                "value": 0
+              }
+            ],
+            "uhr.manifest.buffered_rows": [
+              {
+                "attributes": {},
+                "value": 0
+              }
+            ],
+            "uhr.manifest.row_limit": [
+              {
+                "attributes": {},
+                "value": 138
+              }
+            ],
+            "uhr.manifest.sampled_bytes": [
+              {
+                "attributes": {},
+                "count": 67,
+                "max": 328522.0,
+                "min": 0.0,
+                "sum": 4344825.0
+              }
+            ],
+            "uhr.manifest.sampled_rows": [
+              {
+                "attributes": {},
+                "count": 67,
+                "max": 64.0,
+                "min": 0.0,
+                "sum": 2144.0
+              }
+            ],
+            "uhr.patch.attempts": [
+              {
+                "attributes": {
+                  "outcome": "completed"
+                },
+                "value": 64
+              }
+            ],
+            "uhr.pipeline.admitted_bytes": [
+              {
+                "attributes": {},
+                "count": 129,
+                "max": 1721304.0,
+                "min": 0.0,
+                "sum": 175608912.0
+              }
+            ],
+            "uhr.pipeline.admitted_chunks": [
+              {
+                "attributes": {},
+                "count": 129,
+                "max": 3.0,
+                "min": 0.0,
+                "sum": 314.0
+              }
+            ],
+            "uhr.pipeline.capacity_bytes": [
+              {
+                "attributes": {},
+                "value": 67951228
+              }
+            ],
+            "uhr.pipeline.inflight_bytes": [
+              {
+                "attributes": {},
+                "value": 0
+              }
+            ],
+            "uhr.pipeline.memory_budget_bytes": [
+              {
+                "attributes": {},
+                "value": 134217728
+              }
+            ],
+            "uhr.pipeline.outstanding_chunks": [
+              {
+                "attributes": {},
+                "value": 0
+              }
+            ],
+            "uhr.pipeline.wait_seconds": [
+              {
+                "attributes": {
+                  "queue": "task"
+                },
+                "count": 64,
+                "max": 0.000152371,
+                "min": 4.4e-08,
+                "sum": 0.000488254
+              },
+              {
+                "attributes": {
+                  "queue": "write"
+                },
+                "count": 64,
+                "max": 3.9183e-05,
+                "min": 4.043e-06,
+                "sum": 0.0010456379999999998
+              },
+              {
+                "attributes": {
+                  "queue": "collect"
+                },
+                "count": 64,
+                "max": 0.014831159,
+                "min": 0.00668318,
+                "sum": 0.5318800800000001
+              }
+            ],
+            "uhr.raster.decoded_read_bytes": [
+              {
+                "attributes": {},
+                "value": 165376
+              }
+            ],
+            "uhr.raster.decoded_write_bytes": [
+              {
+                "attributes": {},
+                "value": 39936
+              }
+            ],
+            "uhr.stage.duration_seconds": [
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "workspace-lock"
+                },
+                "count": 1,
+                "max": 2.8795e-05,
+                "min": 2.8795e-05,
+                "sum": 2.8795e-05
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "output-lock"
+                },
+                "count": 1,
+                "max": 1.014e-05,
+                "min": 1.014e-05,
+                "sum": 1.014e-05
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "discover"
+                },
+                "count": 2,
+                "max": 0.011604309,
+                "min": 0.0017035,
+                "sum": 0.013307809
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "extraction-budget"
+                },
+                "count": 1,
+                "max": 1.4883e-05,
+                "min": 1.4883e-05,
+                "sum": 1.4883e-05
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "state-tasks"
+                },
+                "count": 1,
+                "max": 0.002751554,
+                "min": 0.002751554,
+                "sum": 0.002751554
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "config"
+                },
+                "count": 1,
+                "max": 0.000148879,
+                "min": 0.000148879,
+                "sum": 0.000148879
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "state-open"
+                },
+                "count": 1,
+                "max": 0.006753319,
+                "min": 0.006753319,
+                "sum": 0.006753319
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "state-snapshot"
+                },
+                "count": 1,
+                "max": 0.002666714,
+                "min": 0.002666714,
+                "sum": 0.002666714
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "extract"
+                },
+                "count": 1,
+                "max": 0.540367739,
+                "min": 0.540367739,
+                "sum": 0.540367739
+              }
+            ],
+            "uhr.stages": [
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "extraction-budget"
+                },
+                "value": 1
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "state-tasks"
+                },
+                "value": 1
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "discover"
+                },
+                "value": 2
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "workspace-lock"
+                },
+                "value": 1
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "state-open"
+                },
+                "value": 1
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "state-snapshot"
+                },
+                "value": 1
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "config"
+                },
+                "value": 1
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "output-lock"
+                },
+                "value": 1
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "extract"
+                },
+                "value": 1
+              }
+            ],
+            "uhr.work.items": [
+              {
+                "attributes": {
+                  "outcome": "COMPLETED",
+                  "stage": "extract"
+                },
+                "value": 64
+              }
+            ]
+          }
+        },
+        "extraction_patches_per_second": 118.437862553449,
+        "identical_across_workers": true,
+        "max_inflight_byte_capacity_fraction": 0.0253314627367735,
+        "max_outstanding_capacity_fraction": 1.0,
+        "output_bytes": 151065,
+        "output_mb_per_second": 0.26660882989520984,
+        "passed": true,
+        "plan_sha256": "b33e73efa5cf8a4f4aab18d23903fd44a22a451fced2d7950e15587f2e08a8a9",
+        "planned_tasks": 64,
+        "rss_bound_kib": 196608,
+        "stats": {
+          "accepted_count": 64,
+          "candidate_count": 192,
+          "class_histogram": [
+            0,
+            4096
+          ],
+          "completed_count": 64,
+          "per_split": {
+            "test": {
+              "augmentation_expansion_ratio": 0.0,
+              "augmented_patch_count": 0,
+              "base_patch_count": 3,
+              "class_histogram": [
+                0,
+                192
+              ],
+              "class_ratio": [
+                0.0,
+                1.0
+              ],
+              "nodata_ratio_distribution": [
+                3,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "patch_count": 3,
+              "pixel_count": 192,
+              "valid_ratio_distribution": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                3
+              ]
+            },
+            "train": {
+              "augmentation_expansion_ratio": 0.0,
+              "augmented_patch_count": 0,
+              "base_patch_count": 58,
+              "class_histogram": [
+                0,
+                3712
+              ],
+              "class_ratio": [
+                0.0,
+                1.0
+              ],
+              "nodata_ratio_distribution": [
+                58,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "patch_count": 58,
+              "pixel_count": 3712,
+              "valid_ratio_distribution": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                58
+              ]
+            },
+            "val": {
+              "augmentation_expansion_ratio": 0.0,
+              "augmented_patch_count": 0,
+              "base_patch_count": 3,
+              "class_histogram": [
+                0,
+                192
+              ],
+              "class_ratio": [
+                0.0,
+                1.0
+              ],
+              "nodata_ratio_distribution": [
+                3,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "patch_count": 3,
+              "pixel_count": 192,
+              "valid_ratio_distribution": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                3
+              ]
+            }
+          },
+          "planned_count": 64,
+          "ratio_distribution_bins": "[0.0,0.1),...,[0.8,0.9),[0.9,1.0]",
+          "rejected_count": 128,
+          "rejected_nodata_count": 0,
+          "rejection_reasons": {
+            "BENCHMARK_NOT_SELECTED": 106,
+            "REJECTED_CROSS_SPLIT_BOUNDARY": 22,
+            "REJECTED_IMAGE_NODATA": 0
+          },
+          "scene_count": 3,
+          "schema_version": 1,
+          "split_counts": [
+            58,
+            3,
+            3
+          ]
+        },
+        "utilization_basis": "admitted chunks include queued, executing and completed-but-uncollected work; these fractions are not individual FIFO queue lengths",
+        "validate_base": {
+          "benchmark": {
+            "augmentation_samples_per_second": null,
+            "augmentation_scope": "not implemented until Phase 4",
+            "candidate_scan_patches_per_second": null,
+            "decoded_read_mib_per_second": 2.1766033545213928,
+            "decoded_write_mib_per_second": 0.0,
+            "gdal_read_errors": 0.0,
+            "image_extraction_patches_per_second": null,
+            "io_basis": "SDK decoded RasterIO buffer bytes, including repeat reads and dtype conversion; not compressed bytes or device bandwidth",
+            "rejected_counts": null
+          },
+          "resource": {
+            "cpu_percent": "94%",
+            "exit_code": 0,
+            "input_blocks": 0,
+            "output_blocks": 200,
+            "peak_rss_kib": 61880,
+            "system_seconds": 0.01,
+            "user_seconds": 0.08,
+            "wall_seconds": 0.1
+          },
+          "sdk_metrics": {
+            "uhr.command.duration_seconds": [
+              {
+                "attributes": {
+                  "command": "validate-base",
+                  "outcome": "success"
+                },
+                "count": 1,
+                "max": 0.081602647,
+                "min": 0.081602647,
+                "sum": 0.081602647
+              }
+            ],
+            "uhr.commands": [
+              {
+                "attributes": {
+                  "command": "validate-base",
+                  "outcome": "success"
+                },
+                "value": 1
+              }
+            ],
+            "uhr.raster.decoded_read_bytes": [
+              {
+                "attributes": {},
+                "value": 133632
+              }
+            ],
+            "uhr.stage.duration_seconds": [
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "state-open"
+                },
+                "count": 1,
+                "max": 0.000401851,
+                "min": 0.000401851,
+                "sum": 0.000401851
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "config"
+                },
+                "count": 1,
+                "max": 0.000136894,
+                "min": 0.000136894,
+                "sum": 0.000136894
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "validate-base"
+                },
+                "count": 1,
+                "max": 0.058550588,
+                "min": 0.058550588,
+                "sum": 0.058550588
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "discover"
+                },
+                "count": 2,
+                "max": 0.011931836,
+                "min": 0.001719295,
+                "sum": 0.013651131
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "state-snapshot"
+                },
+                "count": 1,
+                "max": 0.002162964,
+                "min": 0.002162964,
+                "sum": 0.002162964
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "workspace-lock"
+                },
+                "count": 1,
+                "max": 1.0855e-05,
+                "min": 1.0855e-05,
+                "sum": 1.0855e-05
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "output-lock"
+                },
+                "count": 1,
+                "max": 6.435e-06,
+                "min": 6.435e-06,
+                "sum": 6.435e-06
+              }
+            ],
+            "uhr.stages": [
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "config"
+                },
+                "value": 1
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "discover"
+                },
+                "value": 2
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "workspace-lock"
+                },
+                "value": 1
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "validate-base"
+                },
+                "value": 1
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "state-snapshot"
+                },
+                "value": 1
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "output-lock"
+                },
+                "value": 1
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "state-open"
+                },
+                "value": 1
+              }
+            ]
+          }
+        },
+        "workers": 1
+      },
+      {
+        "base_plan_sha256": "4ef8b20054f09ad0afe4de9e5cb09e13adfd136a0649b32afd48ae61f7b68909",
+        "base_tasks": 170,
+        "controlled_buffers_bounded": true,
+        "dataset_digest_excluding_run_json": "002a4b4ff19730dba1b3bae67dc7ef9a07a97c77224b27726d77390a94754d23",
+        "exit_gauges_zero": true,
+        "extract": {
+          "benchmark": {
+            "augmentation_samples_per_second": null,
+            "augmentation_scope": "not implemented until Phase 4",
+            "candidate_scan_patches_per_second": null,
+            "decoded_read_mib_per_second": 0.4290531592235711,
+            "decoded_write_mib_per_second": 0.10361036043169829,
+            "gdal_read_errors": 0.0,
+            "image_extraction_patches_per_second": 174.1079123397892,
+            "io_basis": "SDK decoded RasterIO buffer bytes, including repeat reads and dtype conversion; not compressed bytes or device bandwidth",
+            "rejected_counts": null
+          },
+          "resource": {
+            "cpu_percent": "54%",
+            "exit_code": 0,
+            "input_blocks": 0,
+            "output_blocks": 5824,
+            "peak_rss_kib": 68692,
+            "system_seconds": 0.05,
+            "user_seconds": 0.17,
+            "wall_seconds": 0.41
+          },
+          "sdk_metrics": {
+            "uhr.command.duration_seconds": [
+              {
+                "attributes": {
+                  "command": "extract",
+                  "outcome": "success"
+                },
+                "count": 1,
+                "max": 0.393476075,
+                "min": 0.393476075,
+                "sum": 0.393476075
+              }
+            ],
+            "uhr.commands": [
+              {
+                "attributes": {
+                  "command": "extract",
+                  "outcome": "success"
+                },
+                "value": 1
+              }
+            ],
+            "uhr.manifest.buffered_bytes": [
+              {
+                "attributes": {},
+                "value": 0
+              }
+            ],
+            "uhr.manifest.buffered_rows": [
+              {
+                "attributes": {},
+                "value": 0
+              }
+            ],
+            "uhr.manifest.row_limit": [
+              {
+                "attributes": {},
+                "value": 138
+              }
+            ],
+            "uhr.manifest.sampled_bytes": [
+              {
+                "attributes": {},
+                "count": 67,
+                "max": 328522.0,
+                "min": 0.0,
+                "sum": 4344825.0
+              }
+            ],
+            "uhr.manifest.sampled_rows": [
+              {
+                "attributes": {},
+                "count": 67,
+                "max": 64.0,
+                "min": 0.0,
+                "sum": 2144.0
+              }
+            ],
+            "uhr.patch.attempts": [
+              {
+                "attributes": {
+                  "outcome": "completed"
+                },
+                "value": 64
+              }
+            ],
+            "uhr.pipeline.admitted_bytes": [
+              {
+                "attributes": {},
+                "count": 129,
+                "max": 3442608.0,
+                "min": 0.0,
+                "sum": 376850832.0
+              }
+            ],
+            "uhr.pipeline.admitted_chunks": [
+              {
+                "attributes": {},
+                "count": 129,
+                "max": 6.0,
+                "min": 0.0,
+                "sum": 674.0
+              }
+            ],
+            "uhr.pipeline.capacity_bytes": [
+              {
+                "attributes": {},
+                "value": 65854076
+              }
+            ],
+            "uhr.pipeline.inflight_bytes": [
+              {
+                "attributes": {},
+                "value": 0
+              }
+            ],
+            "uhr.pipeline.memory_budget_bytes": [
+              {
+                "attributes": {},
+                "value": 134217728
+              }
+            ],
+            "uhr.pipeline.outstanding_chunks": [
+              {
+                "attributes": {},
+                "value": 0
+              }
+            ],
+            "uhr.pipeline.wait_seconds": [
+              {
+                "attributes": {
+                  "queue": "task"
+                },
+                "count": 64,
+                "max": 2.5232e-05,
+                "min": 4.1e-08,
+                "sum": 6.261500000000001e-05
+              },
+              {
+                "attributes": {
+                  "queue": "collect"
+                },
+                "count": 64,
+                "max": 0.018548867,
+                "min": 0.001179417,
+                "sum": 0.35972492999999994
+              },
+              {
+                "attributes": {
+                  "queue": "write"
+                },
+                "count": 64,
+                "max": 7.7255e-05,
+                "min": 2.65e-06,
+                "sum": 0.0008431269999999999
+              }
+            ],
+            "uhr.raster.decoded_read_bytes": [
+              {
+                "attributes": {},
+                "value": 165376
+              }
+            ],
+            "uhr.raster.decoded_write_bytes": [
+              {
+                "attributes": {},
+                "value": 39936
+              }
+            ],
+            "uhr.stage.duration_seconds": [
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "extract"
+                },
+                "count": 1,
+                "max": 0.367588119,
+                "min": 0.367588119,
+                "sum": 0.367588119
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "state-snapshot"
+                },
+                "count": 1,
+                "max": 0.001821547,
+                "min": 0.001821547,
+                "sum": 0.001821547
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "workspace-lock"
+                },
+                "count": 1,
+                "max": 1.0506e-05,
+                "min": 1.0506e-05,
+                "sum": 1.0506e-05
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "output-lock"
+                },
+                "count": 1,
+                "max": 2.1022e-05,
+                "min": 2.1022e-05,
+                "sum": 2.1022e-05
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "state-open"
+                },
+                "count": 1,
+                "max": 0.000375301,
+                "min": 0.000375301,
+                "sum": 0.000375301
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "discover"
+                },
+                "count": 2,
+                "max": 0.011880978,
+                "min": 0.001660741,
+                "sum": 0.013541719
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "config"
+                },
+                "count": 1,
+                "max": 0.000141312,
+                "min": 0.000141312,
+                "sum": 0.000141312
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "state-tasks"
+                },
+                "count": 1,
+                "max": 0.003263965,
+                "min": 0.003263965,
+                "sum": 0.003263965
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "extraction-budget"
+                },
+                "count": 1,
+                "max": 1.5442e-05,
+                "min": 1.5442e-05,
+                "sum": 1.5442e-05
+              }
+            ],
+            "uhr.stages": [
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "state-snapshot"
+                },
+                "value": 1
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "state-open"
+                },
+                "value": 1
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "state-tasks"
+                },
+                "value": 1
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "output-lock"
+                },
+                "value": 1
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "config"
+                },
+                "value": 1
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "extract"
+                },
+                "value": 1
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "discover"
+                },
+                "value": 2
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "workspace-lock"
+                },
+                "value": 1
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "extraction-budget"
+                },
+                "value": 1
+              }
+            ],
+            "uhr.work.items": [
+              {
+                "attributes": {
+                  "outcome": "COMPLETED",
+                  "stage": "extract"
+                },
+                "value": 64
+              }
+            ]
+          }
+        },
+        "extraction_patches_per_second": 174.1079123397892,
+        "identical_across_workers": true,
+        "max_inflight_byte_capacity_fraction": 0.05227630860692662,
+        "max_outstanding_capacity_fraction": 1.0,
+        "output_bytes": 151065,
+        "output_mb_per_second": 0.39192455675617244,
+        "passed": true,
+        "plan_sha256": "b33e73efa5cf8a4f4aab18d23903fd44a22a451fced2d7950e15587f2e08a8a9",
+        "planned_tasks": 64,
+        "rss_bound_kib": 196608,
+        "stats": {
+          "accepted_count": 64,
+          "candidate_count": 192,
+          "class_histogram": [
+            0,
+            4096
+          ],
+          "completed_count": 64,
+          "per_split": {
+            "test": {
+              "augmentation_expansion_ratio": 0.0,
+              "augmented_patch_count": 0,
+              "base_patch_count": 3,
+              "class_histogram": [
+                0,
+                192
+              ],
+              "class_ratio": [
+                0.0,
+                1.0
+              ],
+              "nodata_ratio_distribution": [
+                3,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "patch_count": 3,
+              "pixel_count": 192,
+              "valid_ratio_distribution": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                3
+              ]
+            },
+            "train": {
+              "augmentation_expansion_ratio": 0.0,
+              "augmented_patch_count": 0,
+              "base_patch_count": 58,
+              "class_histogram": [
+                0,
+                3712
+              ],
+              "class_ratio": [
+                0.0,
+                1.0
+              ],
+              "nodata_ratio_distribution": [
+                58,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "patch_count": 58,
+              "pixel_count": 3712,
+              "valid_ratio_distribution": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                58
+              ]
+            },
+            "val": {
+              "augmentation_expansion_ratio": 0.0,
+              "augmented_patch_count": 0,
+              "base_patch_count": 3,
+              "class_histogram": [
+                0,
+                192
+              ],
+              "class_ratio": [
+                0.0,
+                1.0
+              ],
+              "nodata_ratio_distribution": [
+                3,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "patch_count": 3,
+              "pixel_count": 192,
+              "valid_ratio_distribution": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                3
+              ]
+            }
+          },
+          "planned_count": 64,
+          "ratio_distribution_bins": "[0.0,0.1),...,[0.8,0.9),[0.9,1.0]",
+          "rejected_count": 128,
+          "rejected_nodata_count": 0,
+          "rejection_reasons": {
+            "BENCHMARK_NOT_SELECTED": 106,
+            "REJECTED_CROSS_SPLIT_BOUNDARY": 22,
+            "REJECTED_IMAGE_NODATA": 0
+          },
+          "scene_count": 3,
+          "schema_version": 1,
+          "split_counts": [
+            58,
+            3,
+            3
+          ]
+        },
+        "utilization_basis": "admitted chunks include queued, executing and completed-but-uncollected work; these fractions are not individual FIFO queue lengths",
+        "validate_base": {
+          "benchmark": {
+            "augmentation_samples_per_second": null,
+            "augmentation_scope": "not implemented until Phase 4",
+            "candidate_scan_patches_per_second": null,
+            "decoded_read_mib_per_second": 2.2114032402981523,
+            "decoded_write_mib_per_second": 0.0,
+            "gdal_read_errors": 0.0,
+            "image_extraction_patches_per_second": null,
+            "io_basis": "SDK decoded RasterIO buffer bytes, including repeat reads and dtype conversion; not compressed bytes or device bandwidth",
+            "rejected_counts": null
+          },
+          "resource": {
+            "cpu_percent": "91%",
+            "exit_code": 0,
+            "input_blocks": 0,
+            "output_blocks": 200,
+            "peak_rss_kib": 62172,
+            "system_seconds": 0.0,
+            "user_seconds": 0.09,
+            "wall_seconds": 0.1
+          },
+          "sdk_metrics": {
+            "uhr.command.duration_seconds": [
+              {
+                "attributes": {
+                  "command": "validate-base",
+                  "outcome": "success"
+                },
+                "count": 1,
+                "max": 0.078658234,
+                "min": 0.078658234,
+                "sum": 0.078658234
+              }
+            ],
+            "uhr.commands": [
+              {
+                "attributes": {
+                  "command": "validate-base",
+                  "outcome": "success"
+                },
+                "value": 1
+              }
+            ],
+            "uhr.raster.decoded_read_bytes": [
+              {
+                "attributes": {},
+                "value": 133632
+              }
+            ],
+            "uhr.stage.duration_seconds": [
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "workspace-lock"
+                },
+                "count": 1,
+                "max": 1.2599e-05,
+                "min": 1.2599e-05,
+                "sum": 1.2599e-05
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "state-snapshot"
+                },
+                "count": 1,
+                "max": 0.001658356,
+                "min": 0.001658356,
+                "sum": 0.001658356
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "output-lock"
+                },
+                "count": 1,
+                "max": 6.451e-06,
+                "min": 6.451e-06,
+                "sum": 6.451e-06
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "validate-base"
+                },
+                "count": 1,
+                "max": 0.057629203,
+                "min": 0.057629203,
+                "sum": 0.057629203
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "config"
+                },
+                "count": 1,
+                "max": 0.000139217,
+                "min": 0.000139217,
+                "sum": 0.000139217
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "state-open"
+                },
+                "count": 1,
+                "max": 0.000399807,
+                "min": 0.000399807,
+                "sum": 0.000399807
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "discover"
+                },
+                "count": 2,
+                "max": 0.011492696,
+                "min": 0.001560766,
+                "sum": 0.013053462
+              }
+            ],
+            "uhr.stages": [
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "state-snapshot"
+                },
+                "value": 1
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "config"
+                },
+                "value": 1
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "validate-base"
+                },
+                "value": 1
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "state-open"
+                },
+                "value": 1
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "output-lock"
+                },
+                "value": 1
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "workspace-lock"
+                },
+                "value": 1
+              },
+              {
+                "attributes": {
+                  "outcome": "success",
+                  "stage": "discover"
+                },
+                "value": 2
+              }
+            ]
+          }
+        },
+        "workers": 2
+      }
+    ],
+    "meminfo": "MemTotal:       16261740 kB\nMemFree:         1152504 kB\nMemAvailable:   14021900 kB\nBuffers:         1340160 kB\nCached:         11397144 kB\nSwapCached:        66300 kB\nActive:          9693940 kB\nInactive:        4291828 kB\nActive(anon):     218396 kB\nInactive(anon):  1032536 kB\nActive(file):    9475544 kB\nInactive(file):  3259292 kB\nUnevictable:          64 kB\nMlocked:              64 kB\nSwapTotal:       4194304 kB\nSwapFree:        3404608 kB\nDirty:            163812 kB\nWriteback:             0 kB\nAnonPages:       1230928 kB\nMapped:           453108 kB\nShmem:              2644 kB\nKReclaimable:     558364 kB\nSlab:             688140 kB\nSReclaimable:     558364 kB\nSUnreclaim:       129776 kB\nKernelStack:       11852 kB\nPageTables:        47840 kB\nSecPageTables:         0 kB\nNFS_Unstable:          0 kB\nBounce:                0 kB\nWritebackTmp:          0 kB\nCommitLimit:    12325172 kB\nCommitted_AS:    5572732 kB\nVmallocTotal:   34359738367 kB\nVmallocUsed:      148540 kB\nVmallocChunk:          0 kB\nPercpu:             2144 kB\nHardwareCorrupted:     0 kB\nAnonHugePages:     28672 kB\nShmemHugePages:        0 kB\nShmemPmdMapped:        0 kB\nFileHugePages:    319488 kB\nFilePmdMapped:         0 kB\nUnaccepted:            0 kB\nBalloon:               0 kB\nHugePages_Total:       0\nHugePages_Free:        0\nHugePages_Rsvd:        0\nHugePages_Surp:        0\nHugepagesize:       2048 kB\nHugetlb:               0 kB\nDirectMap4k:      130048 kB\nDirectMap2M:    12335104 kB\nDirectMap1G:    13631488 kB\n",
+    "memory_budget_bytes": 134217728,
+    "method": "evenly subsampled frozen plan; excluded rows become BENCHMARK_NOT_SELECTED",
+    "output_storage": {
+      "mount": "SOURCE   FSTYPE OPTIONS\n/dev/sdd ext4   rw,relatime,discard,errors=remount-ro,data=ordered\n",
+      "path": "/home/f4o3/ResearchProjects/UHR-PreProcessor/.work/pressure/p3.4-synthetic-giiwjizm/benchmark"
+    },
+    "preparation": {
+      "plan": {
+        "benchmark": {
+          "augmentation_samples_per_second": null,
+          "augmentation_scope": "not implemented until Phase 4",
+          "candidate_scan_patches_per_second": null,
+          "decoded_read_mib_per_second": 0.0,
+          "decoded_write_mib_per_second": 0.0,
+          "gdal_read_errors": 0.0,
+          "image_extraction_patches_per_second": null,
+          "io_basis": "SDK decoded RasterIO buffer bytes, including repeat reads and dtype conversion; not compressed bytes or device bandwidth",
+          "rejected_counts": [
+            {
+              "attributes": {
+                "reason": "REJECTED_CROSS_SPLIT_BOUNDARY",
+                "stage": "plan"
+              },
+              "value": 22
+            }
+          ]
+        },
+        "resource": {
+          "cpu_percent": "32%",
+          "exit_code": 0,
+          "input_blocks": 0,
+          "output_blocks": 512,
+          "peak_rss_kib": 59120,
+          "system_seconds": 0.02,
+          "user_seconds": 0.02,
+          "wall_seconds": 0.13
+        },
+        "sdk_metrics": {
+          "uhr.command.duration_seconds": [
+            {
+              "attributes": {
+                "command": "plan",
+                "outcome": "success"
+              },
+              "count": 1,
+              "max": 0.106865456,
+              "min": 0.106865456,
+              "sum": 0.106865456
+            }
+          ],
+          "uhr.commands": [
+            {
+              "attributes": {
+                "command": "plan",
+                "outcome": "success"
+              },
+              "value": 1
+            }
+          ],
+          "uhr.rejections": [
+            {
+              "attributes": {
+                "reason": "REJECTED_CROSS_SPLIT_BOUNDARY",
+                "stage": "plan"
+              },
+              "value": 22
+            }
+          ],
+          "uhr.stage.duration_seconds": [
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-snapshot"
+              },
+              "count": 1,
+              "max": 0.079598259,
+              "min": 0.079598259,
+              "sum": 0.079598259
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-open"
+              },
+              "count": 1,
+              "max": 0.000358959,
+              "min": 0.000358959,
+              "sum": 0.000358959
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "config"
+              },
+              "count": 1,
+              "max": 0.000139456,
+              "min": 0.000139456,
+              "sum": 0.000139456
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "discover"
+              },
+              "count": 2,
+              "max": 0.011780285,
+              "min": 0.001579597,
+              "sum": 0.013359882
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "plan"
+              },
+              "count": 1,
+              "max": 0.00592329,
+              "min": 0.00592329,
+              "sum": 0.00592329
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "output-lock"
+              },
+              "count": 1,
+              "max": 5.832e-06,
+              "min": 5.832e-06,
+              "sum": 5.832e-06
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "workspace-lock"
+              },
+              "count": 1,
+              "max": 1.046e-05,
+              "min": 1.046e-05,
+              "sum": 1.046e-05
+            }
+          ],
+          "uhr.stages": [
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "workspace-lock"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "config"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "output-lock"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-open"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-snapshot"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "plan"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "discover"
+              },
+              "value": 2
+            }
+          ],
+          "uhr.work.items": [
+            {
+              "attributes": {
+                "outcome": "planned",
+                "stage": "plan"
+              },
+              "value": 170
+            },
+            {
+              "attributes": {
+                "outcome": "REJECTED_CROSS_SPLIT_BOUNDARY",
+                "stage": "plan"
+              },
+              "value": 22
+            }
+          ]
+        }
+      },
+      "scan": {
+        "benchmark": {
+          "augmentation_samples_per_second": null,
+          "augmentation_scope": "not implemented until Phase 4",
+          "candidate_scan_patches_per_second": 18461.692900700225,
+          "decoded_read_mib_per_second": 1.126812310833754,
+          "decoded_write_mib_per_second": 0.0,
+          "gdal_read_errors": 0.0,
+          "image_extraction_patches_per_second": null,
+          "io_basis": "SDK decoded RasterIO buffer bytes, including repeat reads and dtype conversion; not compressed bytes or device bandwidth",
+          "rejected_counts": null
+        },
+        "resource": {
+          "cpu_percent": "70%",
+          "exit_code": 0,
+          "input_blocks": 0,
+          "output_blocks": 504,
+          "peak_rss_kib": 59368,
+          "system_seconds": 0.02,
+          "user_seconds": 0.02,
+          "wall_seconds": 0.06
+        },
+        "sdk_metrics": {
+          "uhr.command.duration_seconds": [
+            {
+              "attributes": {
+                "command": "scan",
+                "outcome": "success"
+              },
+              "count": 1,
+              "max": 0.037220686,
+              "min": 0.037220686,
+              "sum": 0.037220686
+            }
+          ],
+          "uhr.commands": [
+            {
+              "attributes": {
+                "command": "scan",
+                "outcome": "success"
+              },
+              "value": 1
+            }
+          ],
+          "uhr.raster.decoded_read_bytes": [
+            {
+              "attributes": {},
+              "value": 12288
+            }
+          ],
+          "uhr.stage.duration_seconds": [
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "config"
+              },
+              "count": 1,
+              "max": 0.000122767,
+              "min": 0.000122767,
+              "sum": 0.000122767
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-snapshot"
+              },
+              "count": 1,
+              "max": 0.004339456,
+              "min": 0.004339456,
+              "sum": 0.004339456
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "scan"
+              },
+              "count": 1,
+              "max": 0.010399913,
+              "min": 0.010399913,
+              "sum": 0.010399913
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-open"
+              },
+              "count": 1,
+              "max": 0.000354935,
+              "min": 0.000354935,
+              "sum": 0.000354935
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "output-lock"
+              },
+              "count": 1,
+              "max": 5.886e-06,
+              "min": 5.886e-06,
+              "sum": 5.886e-06
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "workspace-lock"
+              },
+              "count": 1,
+              "max": 9.575e-06,
+              "min": 9.575e-06,
+              "sum": 9.575e-06
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "prepare-labels"
+              },
+              "count": 1,
+              "max": 0.002725312,
+              "min": 0.002725312,
+              "sum": 0.002725312
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "discover"
+              },
+              "count": 3,
+              "max": 0.011921768,
+              "min": 0.001348503,
+              "sum": 0.01479028
+            }
+          ],
+          "uhr.stages": [
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-open"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "discover"
+              },
+              "value": 3
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "scan"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "config"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "workspace-lock"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "state-snapshot"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "output-lock"
+              },
+              "value": 1
+            },
+            {
+              "attributes": {
+                "outcome": "success",
+                "stage": "prepare-labels"
+              },
+              "value": 1
+            }
+          ],
+          "uhr.work.items": [
+            {
+              "attributes": {
+                "outcome": "accepted",
+                "stage": "scan"
+              },
+              "value": 192
+            }
+          ]
+        }
+      }
+    },
+    "rss_growth": [
+      {
+        "largest_tasks": 64,
+        "passed": true,
+        "peak_growth_kib": 672,
+        "smallest_tasks": 16,
+        "workers": 1
+      },
+      {
+        "largest_tasks": 64,
+        "passed": true,
+        "peak_growth_kib": 972,
+        "smallest_tasks": 16,
+        "workers": 2
+      }
+    ],
+    "rss_growth_tolerance_mb": 64,
+    "rss_tolerance_mb": 64,
+    "scenes": [
+      {
+        "bands": [
+          {
+            "block_height": 16,
+            "block_width": 16,
+            "dtype": "UInt16",
+            "nodata": null
+          },
+          {
+            "block_height": 16,
+            "block_width": 16,
+            "dtype": "UInt16",
+            "nodata": null
+          },
+          {
+            "block_height": 16,
+            "block_width": 16,
+            "dtype": "UInt16",
+            "nodata": null
+          }
+        ],
+        "block_organization": "tiled_or_partial",
+        "compression": "DEFLATE",
+        "crs_wkt": "PROJCS[\"WGS 84 / UTM zone 33N\",GEOGCS[\"WGS 84\",DATUM[\"WGS_1984\",SPHEROID[\"WGS 84\",6378137,298.257223563,AUTHORITY[\"EPSG\",\"7030\"]],AUTHORITY[\"EPSG\",\"6326\"]],PRIMEM[\"Greenwich\",0,AUTHORITY[\"EPSG\",\"8901\"]],UNIT[\"degree\",0.0174532925199433,AUTHORITY[\"EPSG\",\"9122\"]],AUTHORITY[\"EPSG\",\"4326\"]],PROJECTION[\"Transverse_Mercator\"],PARAMETER[\"latitude_of_origin\",0],PARAMETER[\"central_meridian\",15],PARAMETER[\"scale_factor\",0.9996],PARAMETER[\"false_easting\",500000],PARAMETER[\"false_northing\",0],UNIT[\"metre\",1,AUTHORITY[\"EPSG\",\"9001\"]],AXIS[\"Easting\",EAST],AXIS[\"Northing\",NORTH],AUTHORITY[\"EPSG\",\"32633\"]]",
+        "footprint": {
+          "bbox": {
+            "max_x": 500064.0,
+            "max_y": 1000000.0,
+            "min_x": 500000.0,
+            "min_y": 999936.0
+          },
+          "corners": [
+            {
+              "x": 500000.0,
+              "y": 1000000.0
+            },
+            {
+              "x": 500064.0,
+              "y": 1000000.0
+            },
+            {
+              "x": 500064.0,
+              "y": 999936.0
+            },
+            {
+              "x": 500000.0,
+              "y": 999936.0
+            }
+          ]
+        },
+        "geotransform": [
+          500000.0,
+          1.0,
+          0.0,
+          1000000.0,
+          0.0,
+          -1.0
+        ],
+        "height": 64,
+        "image": {
+          "mtime_nanos": 773807896,
+          "mtime_seconds": 1790937822,
+          "path": "/home/f4o3/ResearchProjects/UHR-PreProcessor/.work/pressure/p3.4-synthetic-giiwjizm/images/scene0.tif",
+          "size": 920
+        },
+        "label": {
+          "mtime_nanos": 774313970,
+          "mtime_seconds": 1790937822,
+          "path": "/home/f4o3/ResearchProjects/UHR-PreProcessor/.work/pressure/p3.4-synthetic-giiwjizm/labels/scene0.png",
+          "size": 152
+        },
+        "planning_footprint": {
+          "bbox": {
+            "max_x": 500064.0,
+            "max_y": 1000000.0,
+            "min_x": 500000.0,
+            "min_y": 999936.0
+          },
+          "vertices": [
+            {
+              "x": 500000.0,
+              "y": 1000000.0
+            },
+            {
+              "x": 500064.0,
+              "y": 1000000.0
+            },
+            {
+              "x": 500064.0,
+              "y": 999936.0
+            },
+            {
+              "x": 500000.0,
+              "y": 999936.0
+            }
+          ]
+        },
+        "scene_group_id": "scene0",
+        "scene_id": "scene0",
+        "source_fingerprint": "5d58985ef6b8e2931fedb562ce2c1b71516b6788d7ddbbc696779e768172b743",
+        "width": 64
+      },
+      {
+        "bands": [
+          {
+            "block_height": 16,
+            "block_width": 16,
+            "dtype": "Byte",
+            "nodata": null
+          },
+          {
+            "block_height": 16,
+            "block_width": 16,
+            "dtype": "Byte",
+            "nodata": null
+          },
+          {
+            "block_height": 16,
+            "block_width": 16,
+            "dtype": "Byte",
+            "nodata": null
+          },
+          {
+            "block_height": 16,
+            "block_width": 16,
+            "dtype": "Byte",
+            "nodata": null
+          }
+        ],
+        "block_organization": "tiled_or_partial",
+        "compression": "DEFLATE",
+        "crs_wkt": "PROJCS[\"WGS 84 / UTM zone 33N\",GEOGCS[\"WGS 84\",DATUM[\"WGS_1984\",SPHEROID[\"WGS 84\",6378137,298.257223563,AUTHORITY[\"EPSG\",\"7030\"]],AUTHORITY[\"EPSG\",\"6326\"]],PRIMEM[\"Greenwich\",0,AUTHORITY[\"EPSG\",\"8901\"]],UNIT[\"degree\",0.0174532925199433,AUTHORITY[\"EPSG\",\"9122\"]],AUTHORITY[\"EPSG\",\"4326\"]],PROJECTION[\"Transverse_Mercator\"],PARAMETER[\"latitude_of_origin\",0],PARAMETER[\"central_meridian\",15],PARAMETER[\"scale_factor\",0.9996],PARAMETER[\"false_easting\",500000],PARAMETER[\"false_northing\",0],UNIT[\"metre\",1,AUTHORITY[\"EPSG\",\"9001\"]],AXIS[\"Easting\",EAST],AXIS[\"Northing\",NORTH],AUTHORITY[\"EPSG\",\"32633\"]]",
+        "footprint": {
+          "bbox": {
+            "max_x": 500320.0,
+            "max_y": 1000000.0,
+            "min_x": 500256.0,
+            "min_y": 999936.0
+          },
+          "corners": [
+            {
+              "x": 500256.0,
+              "y": 1000000.0
+            },
+            {
+              "x": 500320.0,
+              "y": 1000000.0
+            },
+            {
+              "x": 500320.0,
+              "y": 999936.0
+            },
+            {
+              "x": 500256.0,
+              "y": 999936.0
+            }
+          ]
+        },
+        "geotransform": [
+          500256.0,
+          1.0,
+          0.0,
+          1000000.0,
+          0.0,
+          -1.0
+        ],
+        "height": 64,
+        "image": {
+          "mtime_nanos": 774914514,
+          "mtime_seconds": 1790937822,
+          "path": "/home/f4o3/ResearchProjects/UHR-PreProcessor/.work/pressure/p3.4-synthetic-giiwjizm/images/scene1.tif",
+          "size": 828
+        },
+        "label": {
+          "mtime_nanos": 775182464,
+          "mtime_seconds": 1790937822,
+          "path": "/home/f4o3/ResearchProjects/UHR-PreProcessor/.work/pressure/p3.4-synthetic-giiwjizm/labels/scene1.png",
+          "size": 152
+        },
+        "planning_footprint": {
+          "bbox": {
+            "max_x": 500320.0,
+            "max_y": 1000000.0,
+            "min_x": 500256.0,
+            "min_y": 999936.0
+          },
+          "vertices": [
+            {
+              "x": 500256.0,
+              "y": 1000000.0
+            },
+            {
+              "x": 500320.0,
+              "y": 1000000.0
+            },
+            {
+              "x": 500320.0,
+              "y": 999936.0
+            },
+            {
+              "x": 500256.0,
+              "y": 999936.0
+            }
+          ]
+        },
+        "scene_group_id": "scene1",
+        "scene_id": "scene1",
+        "source_fingerprint": "91cb9ef8e0421c8d75f34d34d0233965cba761c7e849ef045f4f61b25c47d826",
+        "width": 64
+      },
+      {
+        "bands": [
+          {
+            "block_height": 16,
+            "block_width": 16,
+            "dtype": "Float32",
+            "nodata": null
+          },
+          {
+            "block_height": 16,
+            "block_width": 16,
+            "dtype": "Float32",
+            "nodata": null
+          },
+          {
+            "block_height": 16,
+            "block_width": 16,
+            "dtype": "Float32",
+            "nodata": null
+          },
+          {
+            "block_height": 16,
+            "block_width": 16,
+            "dtype": "Float32",
+            "nodata": null
+          },
+          {
+            "block_height": 16,
+            "block_width": 16,
+            "dtype": "Float32",
+            "nodata": null
+          }
+        ],
+        "block_organization": "tiled_or_partial",
+        "compression": "DEFLATE",
+        "crs_wkt": "PROJCS[\"WGS 84 / UTM zone 33N\",GEOGCS[\"WGS 84\",DATUM[\"WGS_1984\",SPHEROID[\"WGS 84\",6378137,298.257223563,AUTHORITY[\"EPSG\",\"7030\"]],AUTHORITY[\"EPSG\",\"6326\"]],PRIMEM[\"Greenwich\",0,AUTHORITY[\"EPSG\",\"8901\"]],UNIT[\"degree\",0.0174532925199433,AUTHORITY[\"EPSG\",\"9122\"]],AUTHORITY[\"EPSG\",\"4326\"]],PROJECTION[\"Transverse_Mercator\"],PARAMETER[\"latitude_of_origin\",0],PARAMETER[\"central_meridian\",15],PARAMETER[\"scale_factor\",0.9996],PARAMETER[\"false_easting\",500000],PARAMETER[\"false_northing\",0],UNIT[\"metre\",1,AUTHORITY[\"EPSG\",\"9001\"]],AXIS[\"Easting\",EAST],AXIS[\"Northing\",NORTH],AUTHORITY[\"EPSG\",\"32633\"]]",
+        "footprint": {
+          "bbox": {
+            "max_x": 500576.0,
+            "max_y": 1000000.0,
+            "min_x": 500512.0,
+            "min_y": 999936.0
+          },
+          "corners": [
+            {
+              "x": 500512.0,
+              "y": 1000000.0
+            },
+            {
+              "x": 500576.0,
+              "y": 1000000.0
+            },
+            {
+              "x": 500576.0,
+              "y": 999936.0
+            },
+            {
+              "x": 500512.0,
+              "y": 999936.0
+            }
+          ]
+        },
+        "geotransform": [
+          500512.0,
+          1.0,
+          0.0,
+          1000000.0,
+          0.0,
+          -1.0
+        ],
+        "height": 64,
+        "image": {
+          "mtime_nanos": 775722331,
+          "mtime_seconds": 1790937822,
+          "path": "/home/f4o3/ResearchProjects/UHR-PreProcessor/.work/pressure/p3.4-synthetic-giiwjizm/images/scene2.tif",
+          "size": 1336
+        },
+        "label": {
+          "mtime_nanos": 776000872,
+          "mtime_seconds": 1790937822,
+          "path": "/home/f4o3/ResearchProjects/UHR-PreProcessor/.work/pressure/p3.4-synthetic-giiwjizm/labels/scene2.png",
+          "size": 152
+        },
+        "planning_footprint": {
+          "bbox": {
+            "max_x": 500576.0,
+            "max_y": 1000000.0,
+            "min_x": 500512.0,
+            "min_y": 999936.0
+          },
+          "vertices": [
+            {
+              "x": 500512.0,
+              "y": 1000000.0
+            },
+            {
+              "x": 500576.0,
+              "y": 1000000.0
+            },
+            {
+              "x": 500576.0,
+              "y": 999936.0
+            },
+            {
+              "x": 500512.0,
+              "y": 999936.0
+            }
+          ]
+        },
+        "scene_group_id": "scene2",
+        "scene_id": "scene2",
+        "source_fingerprint": "3c11c3421e904778db75369c721c1a753fbce6b9a95dd924778841055e80e1aa",
+        "width": 64
+      }
+    ],
+    "schema_version": 1,
+    "software_version": "0.1.0",
+    "source_storage": [
+      {
+        "image": {
+          "mount": "SOURCE   FSTYPE OPTIONS\n/dev/sdd ext4   rw,relatime,discard,errors=remount-ro,data=ordered\n",
+          "path": "/home/f4o3/ResearchProjects/UHR-PreProcessor/.work/pressure/p3.4-synthetic-giiwjizm/images/scene0.tif"
+        },
+        "label": {
+          "mount": "SOURCE   FSTYPE OPTIONS\n/dev/sdd ext4   rw,relatime,discard,errors=remount-ro,data=ordered\n",
+          "path": "/home/f4o3/ResearchProjects/UHR-PreProcessor/.work/pressure/p3.4-synthetic-giiwjizm/labels/scene0.png"
+        },
+        "scene_id": "scene0"
+      },
+      {
+        "image": {
+          "mount": "SOURCE   FSTYPE OPTIONS\n/dev/sdd ext4   rw,relatime,discard,errors=remount-ro,data=ordered\n",
+          "path": "/home/f4o3/ResearchProjects/UHR-PreProcessor/.work/pressure/p3.4-synthetic-giiwjizm/images/scene1.tif"
+        },
+        "label": {
+          "mount": "SOURCE   FSTYPE OPTIONS\n/dev/sdd ext4   rw,relatime,discard,errors=remount-ro,data=ordered\n",
+          "path": "/home/f4o3/ResearchProjects/UHR-PreProcessor/.work/pressure/p3.4-synthetic-giiwjizm/labels/scene1.png"
+        },
+        "scene_id": "scene1"
+      },
+      {
+        "image": {
+          "mount": "SOURCE   FSTYPE OPTIONS\n/dev/sdd ext4   rw,relatime,discard,errors=remount-ro,data=ordered\n",
+          "path": "/home/f4o3/ResearchProjects/UHR-PreProcessor/.work/pressure/p3.4-synthetic-giiwjizm/images/scene2.tif"
+        },
+        "label": {
+          "mount": "SOURCE   FSTYPE OPTIONS\n/dev/sdd ext4   rw,relatime,discard,errors=remount-ro,data=ordered\n",
+          "path": "/home/f4o3/ResearchProjects/UHR-PreProcessor/.work/pressure/p3.4-synthetic-giiwjizm/labels/scene2.png"
+        },
+        "scene_id": "scene2"
+      }
+    ]
+  }
+}

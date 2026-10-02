@@ -133,6 +133,34 @@ pub fn init() -> (TelemetryGuard, Vec<(&'static str, String)>) {
 }
 
 /// Tracing events are aggregated and exported by the OpenTelemetry MetricsLayer.
+pub(crate) fn work_item(stage: &'static str, outcome: &'static str) {
+    tracing::event!(target: METRICS_TARGET, tracing::Level::INFO, {
+        "monotonic_counter.uhr.work.items" = 1u64,stage,outcome });
+    if !matches!(outcome, "accepted" | "planned" | "COMPLETED") {
+        tracing::event!(target: METRICS_TARGET, tracing::Level::INFO, {
+            "monotonic_counter.uhr.rejections" = 1u64,stage,reason=outcome });
+    }
+}
+
+pub(crate) fn gdal_read_error(message: String) -> String {
+    tracing::event!(target: METRICS_TARGET, tracing::Level::INFO, {
+        "monotonic_counter.uhr.gdal.read_errors" = 1u64 });
+    message
+}
+
+/// Decoded RasterIO payload, including repeat reads and dtype conversion. This
+/// is not compressed TIFF or physical device I/O; the SDK aggregates increments.
+pub(crate) fn raster_read<T: gdal::raster::GdalType + Copy>(buffer: &gdal::raster::Buffer<T>) {
+    let bytes = (buffer.data().len() as u64).saturating_mul(std::mem::size_of::<T>() as u64);
+    tracing::event!(target: METRICS_TARGET, tracing::Level::INFO, {
+        "monotonic_counter.uhr.raster.decoded_read_bytes" = bytes });
+}
+pub(crate) fn raster_write<T: gdal::raster::GdalType + Copy>(buffer: &gdal::raster::Buffer<T>) {
+    let bytes = (buffer.data().len() as u64).saturating_mul(std::mem::size_of::<T>() as u64);
+    tracing::event!(target: METRICS_TARGET, tracing::Level::INFO, {
+        "monotonic_counter.uhr.raster.decoded_write_bytes" = bytes });
+}
+
 pub fn command_metrics(command: &'static str, outcome: &'static str, duration_seconds: f64) {
     tracing::event!(target: METRICS_TARGET, tracing::Level::INFO, {
         "monotonic_counter.uhr.commands" = 1u64,

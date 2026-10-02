@@ -317,7 +317,43 @@ fn measure(binary: &Path, config: &Path, command: &str, dir: &Path) -> Result<Va
     fs::write(dir.join(format!("{command}.otlp.pb")), &bytes).map_err(|e| e.to_string())?;
     let usage: Value = serde_json::from_slice(&fs::read(resource).map_err(|e| e.to_string())?)
         .map_err(|e| e.to_string())?;
-    Ok(json!({"resource":usage,"sdk_metrics":metrics(&bytes)?}))
+    let sdk = metrics(&bytes)?;
+    let duration = sdk
+        .get("uhr.stage.duration_seconds")
+        .and_then(|v| v.as_array())
+        .and_then(|points| {
+            points.iter().find(|p| {
+                p["attributes"]["stage"] == command && p["attributes"]["outcome"] == "success"
+            })
+        })
+        .and_then(|p| p["sum"].as_f64())
+        .filter(|v| *v > 0.0);
+    let total = |name: &str, stage: Option<&str>, outcome: Option<&str>| -> f64 {
+        sdk.get(name)
+            .and_then(|v| v.as_array())
+            .map(|ps| {
+                ps.iter()
+                    .filter(|p| {
+                        stage.is_none_or(|s| p["attributes"]["stage"] == s)
+                            && outcome.is_none_or(|s| p["attributes"]["outcome"] == s)
+                    })
+                    .filter_map(|p| p["value"].as_f64())
+                    .sum()
+            })
+            .unwrap_or(0.0)
+    };
+    let rate = |v: f64| duration.map(|d| v / d);
+    let benchmark = json!({
+        "candidate_scan_patches_per_second":if command=="scan" {rate(total("uhr.work.items",Some("scan"),None))}else{None},
+        "image_extraction_patches_per_second":if command=="extract" {rate(total("uhr.work.items",Some("extract"),Some("COMPLETED")))}else{None},
+        "decoded_read_mib_per_second":rate(total("uhr.raster.decoded_read_bytes",None,None)/1048576.0),
+        "decoded_write_mib_per_second":rate(total("uhr.raster.decoded_write_bytes",None,None)/1048576.0),
+        "gdal_read_errors":total("uhr.gdal.read_errors",None,None),
+        "rejected_counts":sdk.get("uhr.rejections"),
+        "augmentation_samples_per_second":Value::Null,
+        "io_basis":"SDK decoded RasterIO buffer bytes, including repeat reads and dtype conversion; not compressed bytes or device bandwidth",
+        "augmentation_scope":"not implemented until Phase 4"});
+    Ok(json!({"resource":usage,"sdk_metrics":sdk,"benchmark":benchmark}))
 }
 
 fn dataset_digest(root: &Path) -> Result<(String, u64), String> {
@@ -576,6 +612,9 @@ fn run(cli: Cli) -> Result<(), String> {
                 json!({"planned_tasks":plan.task_count,"base_tasks":base_plan.task_count,"workers":workers,
                 "plan_sha256":plan.plan_sha256,"base_plan_sha256":base_plan.plan_sha256,"dataset_digest_excluding_run_json":digest,
                 "identical_across_workers":identical,"controlled_buffers_bounded":bounded,"exit_gauges_zero":zero,
+                "max_outstanding_capacity_fraction":max_chunks/(*workers*(config.queue_capacity+1)) as f64,
+                "max_inflight_byte_capacity_fraction":max_bytes/capacity as f64,
+                "utilization_basis":"admitted chunks include queued, executing and completed-but-uncollected work; these fractions are not individual FIFO queue lengths",
                 "rss_bound_kib":rss_bound,"extraction_patches_per_second":stats["completed_count"].as_f64().ok_or("invalid count")?/seconds,
                 "output_mb_per_second":output_bytes as f64/1048576.0/seconds,"output_bytes":output_bytes,"stats":stats,
                 "extract":extraction,"validate_base":validation,"passed":passed}),

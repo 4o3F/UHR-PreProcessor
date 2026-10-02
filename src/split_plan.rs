@@ -15,7 +15,7 @@ use sha2::{Digest, Sha256};
 
 use crate::{
     candidate_scan::{CandidateRecord, CandidateStatus, ScanSummary, UnitRecord},
-    config::{GuardUnit, LoadedConfig, source_fingerprint},
+    config::{GuardUnit, LoadedConfig},
     discovery::discover,
     geometry::{PlanningFootprint, to_planning_footprint},
 };
@@ -115,10 +115,16 @@ struct Atom {
 }
 
 pub fn plan(config: &LoadedConfig) -> Result<PlanSummary, String> {
-    crate::logging::stage("plan", "PLAN_FAILED", || plan_inner(config))
+    crate::logging::stage("plan", "PLAN_FAILED", || plan_inner(config, true))
 }
 
-fn plan_inner(config: &LoadedConfig) -> Result<PlanSummary, String> {
+/// Preserve rejected/empty split estimates for policy exploration. Extraction
+/// still checks that every required split has delivered patches.
+pub fn plan_for_dry_run(config: &LoadedConfig) -> Result<PlanSummary, String> {
+    crate::logging::stage("plan", "PLAN_FAILED", || plan_inner(config, false))
+}
+
+fn plan_inner(config: &LoadedConfig, require_split_patches: bool) -> Result<PlanSummary, String> {
     let work = &config.work_root;
     let scan_summary: ScanSummary = read_json(&work.join("scan.json"))?;
     if scan_summary.schema_version != 1 || scan_summary.config_hash != config.config_hash {
@@ -235,6 +241,7 @@ fn plan_inner(config: &LoadedConfig) -> Result<PlanSummary, String> {
                     )
                 };
                 if let Some(reason) = reason {
+                    crate::logging::work_item("plan", reason);
                     write_line(
                         &mut reject_writer,
                         &mut reject_digest,
@@ -251,6 +258,7 @@ fn plan_inner(config: &LoadedConfig) -> Result<PlanSummary, String> {
                     )?;
                     rejected_count += 1;
                 } else {
+                    crate::logging::work_item("plan", "planned");
                     let patch_id = candidate.candidate_id;
                     let directory = assigned.directory();
                     let task = ExtractionTask {
@@ -296,7 +304,9 @@ fn plan_inner(config: &LoadedConfig) -> Result<PlanSummary, String> {
         return Err("candidate count changed while planning".into());
     }
     for scene in &catalogue.scenes {
-        if source_fingerprint(&scene.image.path, &scene.label.path)? != scene.source_fingerprint {
+        if config.source_fingerprint(&scene.image.path, &scene.label.path)?
+            != scene.source_fingerprint
+        {
             return Err(format!(
                 "source changed during split planning: {}",
                 scene.scene_id
@@ -304,7 +314,7 @@ fn plan_inner(config: &LoadedConfig) -> Result<PlanSummary, String> {
         }
     }
     for (i, count) in split_counts.iter().enumerate() {
-        if config.split_ratios[i] > 0.0 && *count == 0 {
+        if require_split_patches && config.split_ratios[i] > 0.0 && *count == 0 {
             return Err(format!(
                 "split {} has no usable patches after guard filtering",
                 ["train", "val", "test"][i]

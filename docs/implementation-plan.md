@@ -2,7 +2,7 @@
 
 日期：2026-09-29  
 依据：[PRD Draft v1.1](PRD%20v1.md)，重点对应第 48、49、52、54 节。  
-状态：P1.1～P1.7 的合成数据正确性闭环及 P2.1～P2.3 并行执行/预算/受控汇总已实现；P2.4 工具、真实标签和完整扫描/规划已实施，恢复 G: 测试后单组 tiled 的九组真实提取/Validator/压力对照通过，striped、全量和正式业务参数仍待验收。P3.1～P3.3 的状态、有限重试与恢复已通过受控回归及实际进程终止测试；当前 G: 不可见，本步真实恢复仍 TODO。下一步 P3.4；Phase 1 完整真实业务验收仍待进行。
+状态：P1.1～P1.7 的合成数据正确性闭环及 P2.1～P2.3 并行执行/预算/受控汇总已实现；P2.4 工具、真实标签和完整扫描/规划已实施，恢复 G: 测试后单组 tiled 的九组真实提取/Validator/压力对照通过，striped、全量和正式业务参数仍待验收。P3.1～P3.4 的状态/恢复、dry-run/计划统计与严格源指纹已通过受控回归、本地压力及单次进程终止测试；当前 G: 不可见，真实恢复与本步 checksum/统计压力仍 TODO。下一步 P3.5；Phase 1 完整真实业务验收仍待进行。
 
 ## 1. 已确认范围与仓库现状
 
@@ -33,7 +33,7 @@
 |---|---|---|---|
 | Phase 1 — Correctness First | 串行完整流水线、不可变提取计划、GeoTIFF 输出、Parquet Manifest、独立校验 | AC-01～10、13～16；AC-11 的串行基线 | 合成数据闭环通过；真实数据待验收 |
 | Phase 2 — Parallel Engine | 有限队列、worker 独立句柄、局部性调度、内存预算 | AC-10、11；并行与串行结果一致 | P2.1～P2.3 合成验证通过；P2.4 单组 G: tiled 九组对照通过，其余阶段出口 TODO |
-| Phase 3 — Operational Reliability | SQLite 状态、恢复、重试、完整统计、dry-run、benchmark | AC-12；故障注入和输入变更检查 | P3.1～P3.3 受控验证通过，真实恢复及 P3.4/P3.5 TODO |
+| Phase 3 — Operational Reliability | SQLite 状态、恢复、重试、完整统计、dry-run、benchmark | AC-12；故障注入和输入变更检查 | P3.1～P3.4 受控验证通过，真实规模验收及 P3.5 TODO |
 | Phase 4 — Augmentation & Advanced Dataset Planning | Train-only 增强、来源校验、增强限额、改进空间规划 | AC-17～21；回归 AC-01～16 | 未开始 |
 
 每个子步骤应交付可验证的行为和必要测试。完成一个阶段后，记录测试证据、限制和下一阶段入口；尚未通过的要求保留 TODO，不能记为完成。
@@ -412,3 +412,13 @@ GDAL 的 [PNG 驱动文档](https://gdal.org/en/stable/drivers/raster/png.html)�
 - 实际验证：81 项全目标测试、Clippy `-D warnings`、fmt、diff 和直接输出宏检查通过，release CLI 构建通过。真实文件故障窗口及配置/源变化拒绝验证通过；实际杀死 1024-task 合成提取进程后恢复，确认有效文件 mtime/内容不变、Manifest/业务元数据与正常基线一致、独立 Validator 通过。SDK 实际接收复用 counter 与过滤/flush 检查通过。
 - G: 64-task 恢复尝试在 Discovery 因源路径 ENOENT 退出；沙箱外检查相同，未获得本步真实恢复证据，无后台任务。标为 TODO，不沿用 P3.2 实测冒充本步通过。详见 [P3.3 验证](p3.3-validation.md) 和 [延期证据](evidence/p3.3-g-deferred.json)。
 - 限制与下一步：真实恢复、扩大规模/striped/全量、生产参数和电源故障未验收；元数据指纹不能检测元数据完全不变的内容替换。下一步 P3.4 dry-run/完整计划统计/可选严格 checksum；P3.5 扩大中断矩阵。本步受控验证不代表 Phase 3 或第一版完成。
+
+### 2026-10-02：P3.4 Dry Run、计划统计与可选严格指纹
+
+- 审核过的 P3.3 提交推送 `088696a`，远端 main 引用已核对。实施前说明 dry-run、报告位置、模式身份/全文件 I/O、SDK/外部指标、模块与验收；补充 guard 后空 split 的报告边界后再修改功能代码。
+- 新增 Clap dry-run，止于标签标准化/扫描/冻结计划，在 work.root/metadata/stats.json 原子写入候选/计划接受、split/类别/拒绝/guard 分布、未压缩 Image/Label/mask 像素估算及 Label cache 实测体积，记录 SQLite 产物引用，不创建 Image patches/checkpoint/task attempts。nodata 不检查，增强 none 估计为 0/1。guard 后空 split 可报告，普通 plan/extract 继续拒绝；原有可分配空间组要求保留，不改变 split 算法。
+- input.fingerprint_mode 默认 metadata，兼容旧快速指纹；checksum 使用固定 64 KiB 缓冲顺序哈希 Image/Label/sidecar，并贯穿所有来源检查。模式不改变 config_hash，但源身份不同，拒绝混用缓存/计划/输出；run.json 只新增模式来源。没有按 stat 缓存 checksum，真实源可能在各阶段边界被重复完整读取。
+- tracing/OpenTelemetry SDK 新增工作量、阶段拒绝、解码后 RasterIO 读写字节及读取错误 counters；独立 pressure 工具结合 SDK 时长推导速率，保留 GNU time CPU/RSS。受控利用率包含全部 admitted 工作；不将解码字节或额度比例冒充设备 I/O/FIFO 长度，不填未实现的增强速率，不手工回写运行指标。
+- 实际验证：87 项全目标测试、Clippy -D warnings、fmt、diff、禁止输出宏检查和 release CLI/examples 构建通过。覆盖 no-patch dry-run、RGB/UInt16 标签和混合波段估算、guard 空 split、日志过滤稳定、损坏 Image 像素块不解码、同 stat 的 Image/Label/sidecar 替换、严格 pipeline/模式变化拒绝与 cache 来源更新。实际 OTLP 核对精确字节/工作量、真实 GDAL 故障 counter 及失败 flush；前阶段恢复/空间/预算回归通过。
+- 最终 release 在本地 3/4/5 波段、UInt16/Byte/Float32/checksum 场景运行 16/64 tasks × 1/2 workers 四组 pressure，对照/Validator/SDK 上界与退出归零全部通过；RSS 65.43～67.08 MiB，增长 672/972 KiB。详见 [P3.4 验证](p3.4-validation.md) 和 [归档](evidence/p3.4-synthetic-benchmark.json)。
+- 限制/TODO：沙箱外 G: 目录仍 ENOENT，没有本步真实 checksum 成本或统计/压力验收；压缩后磁盘体积、设备带宽、单 FIFO 细分占用和增强速率未测量。受控验收不代表 Phase 3/第一版完成。下一步 P3.5 扩大故障恢复矩阵，开始前另行说明计划。

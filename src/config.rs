@@ -4,6 +4,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     error::Error,
     fmt, fs,
+    io::Read,
     path::{Component, Path, PathBuf},
     time::UNIX_EPOCH,
 };
@@ -59,6 +60,16 @@ impl Default for Execution {
 struct Input {
     images_dir: PathBuf,
     labels_dir: PathBuf,
+    #[serde(default)]
+    fingerprint_mode: FingerprintMode,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FingerprintMode {
+    #[default]
+    Metadata,
+    Checksum,
 }
 
 #[derive(Debug, Deserialize)]
@@ -254,6 +265,7 @@ impl Default for Performance {
 
 #[derive(Debug)]
 pub struct LoadedConfig {
+    pub fingerprint_mode: FingerprintMode,
     pub max_retries: u32,
     pub retry_delay_ms: u64,
     pub workers: usize,
@@ -500,6 +512,7 @@ impl LoadedConfig {
         let bytes = serde_json::to_vec(&policy).map_err(|e| format!("serialize policy: {e}"))?;
         let config_hash = format!("{:x}", Sha256::digest(bytes));
         Ok(Self {
+            fingerprint_mode: raw.input.fingerprint_mode,
             workers: raw.performance.workers,
             memory_budget_bytes,
             gdal_cache_bytes,
@@ -535,6 +548,10 @@ impl LoadedConfig {
             valid_class_ids,
             config_hash,
         })
+    }
+
+    pub fn source_fingerprint(&self, image: &Path, label: &Path) -> Result<String, String> {
+        source_fingerprint_with_mode(image, label, self.fingerprint_mode)
     }
 }
 
@@ -661,6 +678,55 @@ pub fn source_fingerprint(image: &Path, label: &Path) -> Result<String, String> 
     Ok(format!("{:x}", digest.finalize()))
 }
 
+/// Strict provenance reads source bytes in a fixed buffer, not GDAL pixels.
+/// Do not cache by stat data: same-size/same-mtime replacements must be detected.
+pub fn source_fingerprint_with_mode(
+    image: &Path,
+    label: &Path,
+    mode: FingerprintMode,
+) -> Result<String, String> {
+    let before = source_fingerprint(image, label)?;
+    if mode == FingerprintMode::Metadata {
+        return Ok(before);
+    }
+    let mut digest = Sha256::new();
+    digest.update(b"uhr-source-checksum-v1\0");
+    digest.update(before.as_bytes());
+    let mut paths = vec![image.to_path_buf(), label.to_path_buf()];
+    for suffix in [".msk", ".aux.xml"] {
+        let path = image.with_file_name(format!(
+            "{}{suffix}",
+            image
+                .file_name()
+                .ok_or("image has no name")?
+                .to_string_lossy()
+        ));
+        if path.exists() {
+            paths.push(path);
+        }
+    }
+    let mut buffer = [0u8; 65536];
+    for path in paths {
+        let mut file = fs::File::open(&path)
+            .map_err(|e| format!("open checksum source {}: {e}", path.display()))?;
+        let mut content = Sha256::new();
+        loop {
+            let count = file
+                .read(&mut buffer)
+                .map_err(|e| format!("read checksum source {}: {e}", path.display()))?;
+            if count == 0 {
+                break;
+            }
+            content.update(&buffer[..count]);
+        }
+        digest.update(content.finalize());
+    }
+    if source_fingerprint(image, label)? != before {
+        return Err("source metadata changed while computing checksum".into());
+    }
+    Ok(format!("{:x}", digest.finalize()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -716,6 +782,44 @@ max_nodata_ratio = 0.1
 root = "out"
 "#
         .to_string()
+    }
+
+    #[test]
+    fn checksum_mode_is_opt_in_and_detects_same_stat_replacements_in_all_sources() {
+        let fixture = Fixture::new();
+        let default = fixture.parse(&valid()).unwrap();
+        let strict = fixture
+            .parse(&valid().replace("[input]", "[input]\nfingerprint_mode=\"checksum\""))
+            .unwrap();
+        assert_eq!(default.fingerprint_mode, FingerprintMode::Metadata);
+        assert_eq!(strict.config_hash, default.config_hash);
+        assert!(
+            fixture
+                .parse(&valid().replace("[input]", "[input]\nfingerprint_mode=\"unknown\""))
+                .is_err()
+        );
+        let image = fixture.0.join("images/image.tif");
+        let label = fixture.0.join("labels/label.png");
+        let mask = fixture.0.join("images/image.tif.msk");
+        let aux = fixture.0.join("images/image.tif.aux.xml");
+        for path in [&image, &label, &mask, &aux] {
+            fs::write(path, b"original").unwrap();
+        }
+        for path in [&image, &label, &mask, &aux] {
+            let metadata = fs::metadata(path).unwrap();
+            let fast = default.source_fingerprint(&image, &label).unwrap();
+            let before = strict.source_fingerprint(&image, &label).unwrap();
+            assert_ne!(before, fast);
+            fs::write(path, b"modified").unwrap();
+            fs::File::options()
+                .write(true)
+                .open(path)
+                .unwrap()
+                .set_times(fs::FileTimes::new().set_modified(metadata.modified().unwrap()))
+                .unwrap();
+            assert_eq!(default.source_fingerprint(&image, &label).unwrap(), fast);
+            assert_ne!(strict.source_fingerprint(&image, &label).unwrap(), before);
+        }
     }
 
     #[test]

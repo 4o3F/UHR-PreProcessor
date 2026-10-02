@@ -41,6 +41,8 @@ enum Command {
     Scan,
     /// Freeze deterministic splits and guard-filtered extraction tasks.
     Plan,
+    /// Prepare labels and a frozen dataset plan, without writing image patches.
+    DryRun,
     /// Extract image/label windows from the frozen plan.
     Extract,
     /// Verify delivered base patches and cross-split spatial isolation.
@@ -61,6 +63,7 @@ impl Command {
             Self::PrepareLabels => "prepare-labels",
             Self::Scan => "scan",
             Self::Plan => "plan",
+            Self::DryRun => "dry-run",
             Self::Extract => "extract",
             Self::ValidateBase => "validate-base",
             Self::Validate => "validate",
@@ -297,6 +300,20 @@ fn execute(command: Command, state: &mut RunState<'_>) -> Result<(), String> {
             }
             tracing::info!(stage, dataset = %config.output_root.display(),
                 "dataset pipeline completed");
+            Ok(())
+        }
+        Command::DryRun => {
+            for command in [Command::Discover, Command::PrepareLabels, Command::Scan] {
+                execute(command, state)?;
+            }
+            state.current_stage = "plan";
+            let plan = uhr_preprocessor::split_plan::plan_for_dry_run(config)?;
+            state.record("plan", &plan)?;
+            state.current_stage = "plan-statistics";
+            let report = uhr_preprocessor::plan_stats::summarize(config)?;
+            state.record("dry-run", &report)?;
+            tracing::info!(stage,candidates=report["candidate_count"].as_u64(),planned=report["planned_count"].as_u64(),
+                statistics=%config.work_root.join("metadata/stats.json").display(),"dataset dry run planned");
             Ok(())
         }
     }

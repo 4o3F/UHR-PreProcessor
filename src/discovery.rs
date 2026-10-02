@@ -16,7 +16,7 @@ use gdal::{
 };
 
 use crate::{
-    config::{LoadedConfig, source_fingerprint},
+    config::LoadedConfig,
     geometry::{Footprint, PlanningFootprint, to_planning_footprint},
 };
 
@@ -179,7 +179,8 @@ fn discover_inner(config: &LoadedConfig) -> Result<SceneCatalogue, String> {
                     scene_group_id: String::new(),
                     image: image_info,
                     label: label_info,
-                    source_fingerprint: source_fingerprint(&pair.image_path, &pair.label_path)?,
+                    source_fingerprint: config
+                        .source_fingerprint(&pair.image_path, &pair.label_path)?,
                     width,
                     height,
                     bands,

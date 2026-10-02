@@ -235,7 +235,8 @@ impl StateStore {
         summary: &T,
     ) -> Result<()> {
         for scene in &catalogue.scenes {
-            if crate::config::source_fingerprint(&scene.image.path, &scene.label.path)
+            if config
+                .source_fingerprint(&scene.image.path, &scene.label.path)
                 .map_err(|e| -> Box<dyn Error + Send + Sync> { e.into() })?
                 != scene.source_fingerprint
             {
@@ -298,6 +299,16 @@ impl StateStore {
                 }
             }
             "validate-base" => {}
+            "dry-run" => {
+                artifact(
+                    &tx,
+                    run_id,
+                    dataset,
+                    "plan_stats",
+                    &config.work_root.join("metadata/stats.json"),
+                    None,
+                )?;
+            }
             _ => return Err(format!("unknown state stage {stage}").into()),
         }
         tx.execute("INSERT INTO stages VALUES(?1,?2,?3) ON CONFLICT(run_id,stage) DO UPDATE SET summary_json=excluded.summary_json",params![run_id,stage,serde_json::to_string(summary)?])?;

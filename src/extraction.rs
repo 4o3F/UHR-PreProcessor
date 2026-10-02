@@ -17,7 +17,7 @@ use sha2::{Digest, Sha256};
 
 use crate::{
     budget::{ExtractionBudget, GdalCacheGuard},
-    config::{LoadedConfig, source_fingerprint},
+    config::LoadedConfig,
     discovery::{SceneMetadata, discover},
     label_cache::verified_cache_path,
     manifest::{ManifestRow, ManifestWriter},
@@ -352,7 +352,9 @@ fn extract_into(
         }
     }
     for scene in scenes {
-        if source_fingerprint(&scene.image.path, &scene.label.path)? != scene.source_fingerprint {
+        if config.source_fingerprint(&scene.image.path, &scene.label.path)?
+            != scene.source_fingerprint
+        {
             return Err(format!(
                 "source changed during extraction: {}",
                 scene.scene_id
@@ -438,6 +440,7 @@ fn extract_into(
             "max_retries": config.max_retries,
             "retry_delay_ms": config.retry_delay_ms,
             "software_version": env!("CARGO_PKG_VERSION"),
+            "fingerprint_mode": config.fingerprint_mode,
             "config_hash": config.config_hash,
             "plan_sha256": plan.plan_sha256,
         }),
@@ -598,6 +601,14 @@ fn process_chunk(
                     },
                 )?;
                 let ratio = row.image_nodata_ratio;
+                crate::logging::work_item(
+                    "extract",
+                    if row.status == "REJECTED" {
+                        "REJECTED_IMAGE_NODATA"
+                    } else {
+                        "COMPLETED"
+                    },
+                );
                 results.push(PatchResult { task, row, ratio });
             }
             Ok(results)
@@ -661,7 +672,8 @@ fn image_nodata_ratio(source: &Dataset, task: &ExtractionTask) -> Result<f64, St
                     (task.width as usize, task.height as usize),
                     None,
                 )
-                .map_err(|e| format!("read image mask: {e}"))?;
+                .inspect(crate::logging::raster_read)
+                .map_err(|e| crate::logging::gdal_read_error(format!("read image mask: {e}")))?;
             for (dst, value) in invalid.iter_mut().zip(mask.data()) {
                 *dst |= *value == 0;
             }
@@ -673,7 +685,12 @@ fn image_nodata_ratio(source: &Dataset, task: &ExtractionTask) -> Result<f64, St
                 if let Some(nodata) = band.no_data_value_u64() {
                     let values = band
                         .read_as::<u64>(origin, size, size, None)
-                        .map_err(|e| format!("read UInt64 nodata window: {e}"))?;
+                        .inspect(crate::logging::raster_read)
+                        .map_err(|e| {
+                            crate::logging::gdal_read_error(format!(
+                                "read UInt64 nodata window: {e}"
+                            ))
+                        })?;
                     for (dst, value) in invalid.iter_mut().zip(values.data()) {
                         *dst |= *value == nodata;
                     }
@@ -683,7 +700,12 @@ fn image_nodata_ratio(source: &Dataset, task: &ExtractionTask) -> Result<f64, St
                 if let Some(nodata) = band.no_data_value_i64() {
                     let values = band
                         .read_as::<i64>(origin, size, size, None)
-                        .map_err(|e| format!("read Int64 nodata window: {e}"))?;
+                        .inspect(crate::logging::raster_read)
+                        .map_err(|e| {
+                            crate::logging::gdal_read_error(format!(
+                                "read Int64 nodata window: {e}"
+                            ))
+                        })?;
                     for (dst, value) in invalid.iter_mut().zip(values.data()) {
                         *dst |= *value == nodata;
                     }
@@ -692,7 +714,10 @@ fn image_nodata_ratio(source: &Dataset, task: &ExtractionTask) -> Result<f64, St
             _ if nodata.is_some() || band.band_type().is_floating() => {
                 let values = band
                     .read_as::<f64>(origin, size, size, None)
-                    .map_err(|e| format!("read image nodata window: {e}"))?;
+                    .inspect(crate::logging::raster_read)
+                    .map_err(|e| {
+                        crate::logging::gdal_read_error(format!("read image nodata window: {e}"))
+                    })?;
                 for (dst, value) in invalid.iter_mut().zip(values.data()) {
                     *dst |= value.is_nan() || nodata.is_some_and(|nd| *value == nd);
                 }
@@ -928,7 +953,8 @@ fn write_typed<T: GdalType + Copy>(
                 (task.width as usize, task.height as usize),
                 None,
             )
-            .map_err(|e| format!("read source window: {e}"))?;
+            .inspect(crate::logging::raster_read)
+            .map_err(|e| crate::logging::gdal_read_error(format!("read source window: {e}")))?;
         output_band
             .write(
                 (0, 0),
@@ -936,6 +962,7 @@ fn write_typed<T: GdalType + Copy>(
                 &mut buffer,
             )
             .map_err(|e| format!("write patch window: {e}"))?;
+        crate::logging::raster_write(&buffer);
         match input_band.band_type() {
             GdalDataType::UInt64 => {
                 if let Some(nodata) = input_band.no_data_value_u64() {
@@ -1020,7 +1047,8 @@ fn write_typed<T: GdalType + Copy>(
                 (task.width as usize, task.height as usize),
                 None,
             )
-            .map_err(|e| format!("read source mask: {e}"))?;
+            .inspect(crate::logging::raster_read)
+            .map_err(|e| crate::logging::gdal_read_error(format!("read source mask: {e}")))?;
         output
             .rasterband(1)
             .map_err(|e| format!("output band: {e}"))?
@@ -1032,6 +1060,7 @@ fn write_typed<T: GdalType + Copy>(
                 &mut mask,
             )
             .map_err(|e| format!("write output mask: {e}"))?;
+        crate::logging::raster_write(&mask);
     }
     output
         .flush_cache()
@@ -1130,12 +1159,14 @@ fn verify_window(
                     size,
                     None,
                 )
-                .map_err(|e| format!("read source mask: {e}"))?;
+                .inspect(crate::logging::raster_read)
+                .map_err(|e| crate::logging::gdal_read_error(format!("read source mask: {e}")))?;
             let got = actual
                 .open_mask_band()
                 .map_err(|e| format!("patch mask: {e}"))?
                 .read_as::<u8>((0, 0), size, size, None)
-                .map_err(|e| format!("read patch mask: {e}"))?;
+                .inspect(crate::logging::raster_read)
+                .map_err(|e| crate::logging::gdal_read_error(format!("read patch mask: {e}")))?;
             if expected.data() != got.data() {
                 return Err(PatchError::fatal(format!(
                     "patch mask pixel mismatch: {}",
@@ -1182,10 +1213,12 @@ fn verify_typed<T: PixelEqual>(
             size,
             None,
         )
-        .map_err(|e| format!("verify source pixels: {e}"))?;
+        .inspect(crate::logging::raster_read)
+        .map_err(|e| crate::logging::gdal_read_error(format!("verify source pixels: {e}")))?;
     let got = actual
         .read_as::<T>((0, 0), size, size, None)
-        .map_err(|e| format!("verify output pixels: {e}"))?;
+        .inspect(crate::logging::raster_read)
+        .map_err(|e| crate::logging::gdal_read_error(format!("verify output pixels: {e}")))?;
     Ok(expected
         .data()
         .iter()
