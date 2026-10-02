@@ -6,12 +6,12 @@
 
 ## 当前状态
 
-已完成 P1.1～P1.7 的合成数据闭环，以及 P2.1～P2.3 的连续空间块调度、worker 独立句柄、按字节权重准入和受控 Manifest 汇总。P2.4 已接入真实 GF-2 标签、混合 3/4/5 波段回归与独立压力工具；两个真实大场景已完成全量标签标准化、扫描和规划。恢复 G: 测试后，一组真实 tiled 场景的 64/256/1024 tasks × 1/2/4 workers 九组提取、独立校验和压力对照全部通过；striped、全量与正式业务参数仍待验收。P3.1 已加入 SQLite 阶段状态与产物引用，恢复、重试和增强仍待实施。最多 65,536 条流式计划已验证汇总顺序和受控缓冲上界。
+已完成 P1.1～P1.7 的合成数据闭环，以及 P2.1～P2.3 的连续空间块调度、worker 独立句柄、按字节权重准入和受控 Manifest 汇总。P2.4 已接入真实 GF-2 标签、混合 3/4/5 波段回归与独立压力工具；两个真实大场景已完成全量标签标准化、扫描和规划。恢复 G: 测试后，一组真实 tiled 场景的 64/256/1024 tasks × 1/2/4 workers 九组提取、独立校验和压力对照全部通过；striped、全量与正式业务参数仍待验收。P3.1/P3.2 已加入 SQLite 阶段状态、任务生命周期及有限重试，恢复和增强仍待实施。最多 65,536 条流式计划已验证汇总顺序和受控缓冲上界。
 
 - [产品需求：PRD Draft v1.1](docs/PRD%20v1.md)
 - [实施计划与阶段验收](docs/implementation-plan.md)
 
-按 PRD 第 52 节推进：正确性闭环、并行引擎、运行可靠性、训练集增强与高级规划。用户曾要求暂缓真实压力测试并继续 Phase 3；**P3.1：SQLite 状态持久化** 已通过合成验证，下一步是 P3.2 任务状态转换与有限重试。随后按用户要求补做的单组 G: tiled 压力验证已通过，详见 [实际记录](docs/p2.4-g-direct-validation.md)；P2.4 的其余出口仍为 TODO，每个子步骤均按 [AGENTS.md](AGENTS.md) 说明计划与目标。
+按 PRD 第 52 节推进：正确性闭环、并行引擎、运行可靠性、训练集增强与高级规划。用户曾要求暂缓真实压力测试并继续 Phase 3；**P3.1/P3.2：状态持久化、任务状态转换与有限重试** 已通过回归验证，下一步是 P3.3 恢复前复核与崩溃窗口修复。随后按用户要求补做的单组 G: tiled 压力验证已通过，详见 [实际记录](docs/p2.4-g-direct-validation.md)；P2.4 的其余出口仍为 TODO，每个子步骤均按 [AGENTS.md](AGENTS.md) 说明计划与目标。
 
 构建需要 Rust 工具链、`pkg-config`、GDAL 和 SQLite 开发库；Ubuntu 可安装 `libgdal-dev gdal-bin libsqlite3-dev`。CI 使用相同系统依赖，SQLite 与 GDAL 共用系统库。
 
@@ -75,7 +75,7 @@ cargo run --locked -- plan --config path/to/config.toml
 cargo run --locked -- extract --config path/to/config.toml
 ```
 
-命令先核对计划哈希与源指纹，再按窗口生成 `output.root` 下的 train/val/test GeoTIFF 和 `metadata/manifest.parquet`、`dataset.json`、`classes.json`、`split.json`、`stats.json`、`run.json`。Image nodata 比例超阈值的任务在 Manifest 中保留 split、状态与原因，输出路径为空。Manifest 的 `class_histogram` 为 JSON 数组字符串；增强字段为空。正式输出目录必须尚不存在，提取失败不会发布整套数据。当前无恢复功能；单独执行 `extract` 后应运行 `validate-base`。
+命令先核对计划哈希与源指纹，再按窗口生成 `output.root` 下的 train/val/test GeoTIFF 和 `metadata/manifest.parquet`、`dataset.json`、`classes.json`、`split.json`、`stats.json`、`run.json`。Image nodata 比例超阈值的任务在 Manifest 中保留 split、状态与原因，输出路径为空。Manifest 的 `class_histogram` 为 JSON 数组字符串；增强字段为空。正式输出目录必须尚不存在，提取失败不会发布整套数据。当前支持单次执行内的有限 patch I/O 重试，尚无崩溃恢复功能；单独执行 `extract` 后应运行 `validate-base`。
 
 在配置中设置提取性能参数，下面使用 4 个 worker，其余参数为默认值；worker 数允许 1～256、默认 1，队列容量允许 1～64：
 
@@ -108,15 +108,27 @@ cargo run --locked -- run --config path/to/config.toml
 
 `validate-base` 从正式输出重新读取 Manifest 与 Image/Label，逐窗口核对源像素、class histogram、GeoTransform/CRS、nodata/mask 和输出文件集合，再对不同 split 的实际 footprint 执行相交与 guard 检查。`validate` 在当前仅支持 `augmentation.mode=none` 的基础模式中执行同一校验；`stats` 先校验再通过 tracing 报告统计，机器读取使用 `metadata/stats.json`。`run` 串起全流水线，运行指标通过 OpenTelemetry 与 tracing 记录；`run.json` 保留软件版本、配置哈希和计划来源，tracing INFO 事件报告验证计数和数据集路径。当前空间校验最多支持 250,000 个交付 patch，超出时明确失败。
 
+## Patch 重试
+
+```toml
+[execution]
+max_retries = 2       # 默认最多重试两次，加上首次共三次尝试；允许 0～8
+retry_delay_ms = 25   # 每次重试间隔；允许 0～60000
+```
+
+只重试 patch 的 GDAL 打开/读取、写入及文件发布 I/O 错误；每次失败清理未完成文件对并关闭 worker 句柄，再重新打开源数据。未知类别、配置/来源/计划冲突、不安全任务、不可保真的 dtype/mask 或输出像素/地理信息不一致属于 fatal error，不重试。超过次数或出现 fatal error 返回非零且不发布正式数据集，当前不提供 partial success 模式。执行参数不参与 config_hash，run.json 只记录重试参数来源；尝试计数通过 tracing/OpenTelemetry SDK 的 `uhr.patch.attempts` 导出，终端仅在重试或失败时追加诊断。
+
 ## 阶段状态
 
 除 `check-config` 外，流水线 CLI 在配置的工作目录建立 `state.sqlite`。数据库保存 scene、标签缓存、候选、空间单元、split assignment、计划任务、命令结果、阶段汇总、错误以及阶段产物的路径、大小和 SHA-256，不保存像素。运行 ID 与 tracing span 一致；耗时、吞吐和资源指标继续由 OpenTelemetry SDK 导出。
 
-数据库按内容配置哈希和排序后的源指纹区分上下文；改变 workers 等执行参数可复用同一上下文，改变内容策略或输入会保留旧记录并建立新上下文。候选、空间单元、任务记录和 split 不允许在同一上下文中被悄悄改写。阶段导入使用事务、外键检查和有界逐行读取；失败回滚整个阶段快照。schema 版本和应用标识不匹配时拒绝打开，不覆盖已有数据库。
+数据库按内容配置哈希和排序后的源指纹区分上下文；改变 workers 等执行参数可复用同一上下文，改变内容策略或输入会保留旧记录并建立新上下文。候选、空间单元、任务记录和 split 不允许在同一上下文中被悄悄改写。阶段导入使用事务、外键检查和有界逐行读取；失败回滚整个阶段快照。schema v1 可事务升级至 v2，保留已有记录；未知版本或其他应用标识拒绝打开，不覆盖已有数据库。
 
-本步只记录已发布阶段。`scan`/`plan` 导入候选和任务；仅在新工作目录执行已有计划的 `extract` 时保存计划及输出产物引用，不补造缺失的扫描记录。任务保持 `PLANNED`，尚不更新逐 patch 执行状态或提供恢复/重试命令。阶段文件发布与数据库提交尚非一个原子操作；数据库写入失败返回非零，但先前发布的阶段文件可能仍存在。崩溃留下的 `RUNNING`、输出复核和工作目录并发保护由 P3.2/P3.3 处理。配置解析或数据库打开失败只通过 tracing 报告，因为此时还没有可写的运行记录。
+`scan`/`plan` 导入冻结候选和任务；每次 `extract` 在 `task_runs` 中登记本次计划，`task_attempts` 保留尝试序号、结果及错误。状态经历 PLANNED → RUNNING → COMPLETED/FAILED/SKIPPED，重试从 FAILED 再进入 RUNNING；nodata 过滤记为 SKIPPED，Manifest 保留 REJECTED_IMAGE_NODATA 拒绝原因。新工作目录仅有冻结计划时也记录完整任务执行历史，不补造扫描记录；已有全量 extraction_tasks 同步当前执行状态，冻结任务内容与 split 不改写。线程共享串行状态写入连接，事务锁不覆盖像素读写；提取预算另预留两份 SQLite page cache，共 4 MiB。
 
-库调用不自动持久化；嵌入方可显式使用 `state_store::StateStore`。验收证据和限制见 [P3.1 验证记录](docs/p3.1-validation.md)。
+阶段文件发布与数据库提交尚非一个原子操作。正常提取失败先等待 workers 退出并清理临时数据集，再将已删除输出对应的完成或活跃任务标为 FAILED；跳过项与尚未开始项保留状态。数据库写入故障或进程崩溃仍可能留下不一致窗口，由 P3.3 实现恢复前复核、RUNNING 修复及工作目录并发保护。配置解析或数据库打开失败只通过 tracing 报告，因为运行记录尚未建立。
+
+库调用不自动持久化；嵌入方可显式使用 `state_store::StateStore`。验收证据和限制见 [P3.1 记录](docs/p3.1-validation.md) 与 [P3.2 记录](docs/p3.2-validation.md)。
 
 ## 日志
 

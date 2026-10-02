@@ -53,14 +53,14 @@ fn state_ledger_persists_stages_without_duplicates_and_separates_policies() {
         )
         .unwrap();
     assert_eq!(unfinished, 0);
-    let planned: i64 = connection
+    let completed: i64 = connection
         .query_row(
-            "SELECT count(*) FROM extraction_tasks WHERE status='PLANNED' AND attempts=0",
+            "SELECT count(*) FROM extraction_tasks WHERE status='COMPLETED' AND attempts=1",
             [],
             |r| r.get(0),
         )
         .unwrap();
-    assert_eq!(planned, count("extraction_tasks")); // Task execution transitions are P3.2.
+    assert_eq!(completed, count("extraction_tasks"));
     let integrity: String = connection
         .query_row("PRAGMA integrity_check", [], |r| r.get(0))
         .unwrap();
@@ -92,6 +92,16 @@ fn state_ledger_persists_stages_without_duplicates_and_separates_policies() {
     .unwrap();
     assert!(fixture.run("plan").status.success());
     assert_eq!(count("datasets"), 1);
+    assert_eq!(
+        connection
+            .query_row(
+                "SELECT count(*) FROM extraction_tasks WHERE status='COMPLETED'",
+                [],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+        count("extraction_tasks")
+    );
     let original = fs::read_to_string(fixture.0.join("config.toml")).unwrap();
     fs::write(
         fixture.0.join("config.toml"),
@@ -195,6 +205,212 @@ fn unknown_state_schema_is_rejected_without_overwriting_database() {
 }
 
 struct Fixture(PathBuf);
+
+#[test]
+fn task_attempts_persist_retries_skips_abort_and_reject_illegal_transitions() {
+    use uhr_preprocessor::{config::LoadedConfig, discovery::discover, state_store::StateStore};
+    let fixture = Fixture::with_size(64);
+    fixture.configure_small_patches();
+    fixture.write_label_with_size(64, &[255, 0, 0].repeat(64 * 64));
+    assert!(fixture.run("scan").status.success());
+    assert!(fixture.run("plan").status.success());
+    let path = fixture.0.join("config.toml");
+    let config = LoadedConfig::load(&path).unwrap();
+    let mut store = StateStore::open(&config.work_root.join("state.sqlite")).unwrap();
+    store
+        .begin_run("attempt-test", "extract", &config, &path)
+        .unwrap();
+    store
+        .catalogue("attempt-test", &discover(&config).unwrap())
+        .unwrap();
+    let ledger = store.task_ledger("attempt-test", &config).unwrap();
+    let plan = fs::read_to_string(config.work_root.join("extraction_plan.jsonl")).unwrap();
+    let ids: Vec<String> = plan
+        .lines()
+        .take(3)
+        .map(|line| {
+            serde_json::from_str::<Value>(line).unwrap()["patch_id"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        })
+        .collect();
+    ledger.begin_attempt(&ids[0], 1).unwrap();
+    ledger
+        .finish_attempt(&ids[0], 1, Err(("PATCH_IO_FAILED", "temporary read")))
+        .unwrap();
+    ledger.begin_attempt(&ids[0], 2).unwrap();
+    ledger.finish_attempt(&ids[0], 2, Ok(false)).unwrap();
+    assert!(ledger.begin_attempt(&ids[0], 3).is_err());
+    ledger.begin_attempt(&ids[1], 1).unwrap();
+    ledger.finish_attempt(&ids[1], 1, Ok(true)).unwrap();
+    ledger.begin_attempt(&ids[2], 1).unwrap();
+    ledger
+        .finish_attempt(&ids[2], 1, Err(("PATCH_IO_FAILED", "write failed")))
+        .unwrap();
+    let connection = rusqlite::Connection::open(config.work_root.join("state.sqlite")).unwrap();
+    let status = |id: &str| {
+        connection
+            .query_row(
+                "SELECT status,attempts FROM task_runs WHERE run_id='attempt-test' AND patch_id=?1",
+                [id],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)),
+            )
+            .unwrap()
+    };
+    assert_eq!(status(&ids[0]), ("COMPLETED".into(), 2));
+    assert_eq!(status(&ids[1]), ("SKIPPED".into(), 1));
+    ledger.abort("dataset discarded").unwrap();
+    assert_eq!(status(&ids[0]), ("FAILED".into(), 2));
+    assert_eq!(status(&ids[1]), ("SKIPPED".into(), 1));
+    let attempts: i64 = connection
+        .query_row(
+            "SELECT count(*) FROM task_attempts WHERE run_id='attempt-test'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(attempts, 4);
+    let global: String = connection
+        .query_row(
+            "SELECT status FROM extraction_tasks WHERE patch_id=?1",
+            [&ids[0]],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(global, "FAILED");
+    let assignment = fs::read(config.work_root.join("plan.json")).unwrap();
+    store
+        .finish_run("attempt-test", "extract", &Err("dataset discarded".into()))
+        .unwrap();
+    assert_eq!(
+        fs::read(config.work_root.join("plan.json")).unwrap(),
+        assignment
+    );
+}
+
+#[test]
+fn schema_v1_upgrades_transactionally_without_losing_records() {
+    let fixture = Fixture::new();
+    let path = fixture.0.join(".work/state.sqlite");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let connection = rusqlite::Connection::open(&path).unwrap();
+    connection
+        .execute_batch(include_str!("../src/state_schema.sql"))
+        .unwrap();
+    connection.execute_batch("PRAGMA application_id=0x55485250; PRAGMA user_version=1; INSERT INTO datasets VALUES('old','keep','[]');").unwrap();
+    drop(connection);
+    for _ in 0..2 {
+        drop(uhr_preprocessor::state_store::StateStore::open(&path).unwrap());
+    }
+    let connection = rusqlite::Connection::open(path).unwrap();
+    assert_eq!(
+        connection
+            .pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))
+            .unwrap(),
+        2
+    );
+    assert_eq!(
+        connection
+            .query_row(
+                "SELECT config_hash FROM datasets WHERE dataset_id='old'",
+                [],
+                |r| r.get::<_, String>(0)
+            )
+            .unwrap(),
+        "keep"
+    );
+    assert_eq!(
+        connection
+            .query_row("SELECT count(*) FROM task_runs", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+}
+
+#[test]
+fn persistent_patch_read_error_exhausts_retries_and_discards_dataset() {
+    use gdal::Metadata;
+    use std::io::{Seek, SeekFrom, Write};
+
+    let fixture = Fixture::with_size(64);
+    let policy = fixture.configure_small_patches();
+    fixture.write_label_with_size(64, &[255, 0, 0].repeat(64 * 64));
+    fs::write(
+        fixture.0.join("config.toml"),
+        format!("{policy}\n[execution]\nmax_retries=1\nretry_delay_ms=0\n"),
+    )
+    .unwrap();
+    let path = fixture.0.join("images/scene.tif");
+    let mut image = DriverManager::get_driver_by_name("GTiff")
+        .unwrap()
+        .create_with_band_type_with_options::<u16, _>(
+            &path,
+            64,
+            64,
+            3,
+            &gdal::raster::RasterCreationOptions::from_iter(["COMPRESS=DEFLATE"]),
+        )
+        .unwrap();
+    image
+        .set_geo_transform(&[500000., 1., 0., 1000000., 0., -1.])
+        .unwrap();
+    image
+        .set_spatial_ref(&SpatialRef::from_epsg(32633).unwrap())
+        .unwrap();
+    for index in 1..=3 {
+        image.rasterband(index).unwrap().fill(7., None).unwrap();
+    }
+    image.flush_cache().unwrap();
+    let offset: u64 = image
+        .rasterband(1)
+        .unwrap()
+        .metadata_item("BLOCK_OFFSET_0_0", "TIFF")
+        .unwrap()
+        .parse()
+        .unwrap();
+    drop(image);
+    // Corrupt compressed pixels while keeping TIFF metadata readable for planning.
+    let mut file = fs::OpenOptions::new().write(true).open(&path).unwrap();
+    file.seek(SeekFrom::Start(offset)).unwrap();
+    file.write_all(&[0xff, 0xff]).unwrap();
+    drop(file);
+    assert!(fixture.run("scan").status.success());
+    assert!(fixture.run("plan").status.success());
+    let output = fixture.run_with_log("extract", Some("warn"));
+    assert_eq!(output.status.code(), Some(1));
+    let logs = String::from_utf8_lossy(&output.stderr);
+    assert!(logs.contains("PATCH_IO_RETRY"), "{logs}");
+    assert!(logs.contains("PATCH_IO_EXHAUSTED"), "{logs}");
+    assert!(!fixture.0.join("output").exists());
+    assert!(!fs::read_dir(&fixture.0).unwrap().any(|p| {
+        p.unwrap()
+            .file_name()
+            .to_string_lossy()
+            .contains(".extract-")
+    }));
+    let connection = rusqlite::Connection::open(fixture.0.join(".work/state.sqlite")).unwrap();
+    let failed: i64 = connection
+        .query_row(
+            "SELECT count(*) FROM task_runs WHERE status='FAILED' AND attempts=2",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(failed > 0);
+    let successes: i64 = connection
+        .query_row(
+            "SELECT count(*) FROM task_runs WHERE status IN ('COMPLETED','RUNNING')",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(successes, 0);
+    let attempts: i64 = connection
+        .query_row("SELECT max(attempt) FROM task_attempts", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(attempts, 2);
+}
 
 impl Fixture {
     fn new() -> Self {
@@ -1403,6 +1619,23 @@ fn extract_refuses_dataset_when_nodata_removes_an_entire_split() {
     assert!(!extracted.status.success());
     assert!(String::from_utf8_lossy(&extracted.stderr).contains("no delivered patches"));
     assert!(!fixture.0.join("output").exists());
+    let connection = rusqlite::Connection::open(fixture.0.join(".work/state.sqlite")).unwrap();
+    let states: Vec<String> = connection
+        .prepare("SELECT DISTINCT status FROM task_runs")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(states, vec!["SKIPPED"]);
+    let failed: i64 = connection
+        .query_row(
+            "SELECT count(*) FROM runs WHERE command='extract' AND status='FAILED'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(failed, 1);
 }
 
 #[test]
@@ -1476,6 +1709,8 @@ fn validate_cli_rejects_cross_split_overlap_from_delivered_patches() {
         }
     }
     fs::write(&summary_path, serde_json::to_vec(&summary).unwrap()).unwrap();
+    // Exercise Validator on a fresh ledger with an independently supplied plan.
+    fs::remove_file(fixture.0.join(".work/state.sqlite")).unwrap();
     let extracted = fixture.run("extract");
     assert!(
         extracted.status.success(),
@@ -1826,6 +2061,8 @@ fn parallel_worker_error_preserves_context_and_removes_temporary_dataset() {
     let mut summary: Value = serde_json::from_slice(&fs::read(&summary_path).unwrap()).unwrap();
     summary["plan_sha256"] = format!("{:x}", Sha256::digest(plan.as_bytes())).into();
     fs::write(summary_path, serde_json::to_vec(&summary).unwrap()).unwrap();
+    // A fresh ledger exercises worker safety checks rather than known-plan conflict.
+    fs::remove_file(fixture.0.join(".work/state.sqlite")).unwrap();
     let output = fixture.run_with_log("extract", Some("error"));
     assert_eq!(output.status.code(), Some(1));
     assert!(output.stdout.is_empty());

@@ -4,6 +4,7 @@ use std::{
     fs,
     io::{BufRead, BufReader, Read},
     path::Path,
+    sync::{Arc, Mutex},
     time::Duration,
 };
 
@@ -21,7 +22,7 @@ use crate::{
 
 type Result<T> = std::result::Result<T, Box<dyn Error + Send + Sync>>;
 const APPLICATION_ID: i64 = 0x55485250;
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 const MAX_RECORD_BYTES: usize = 16 * 1024 * 1024;
 
 pub struct StateStore {
@@ -49,6 +50,7 @@ impl StateStore {
             let current: i64 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
             if current == 0 {
                 tx.execute_batch(include_str!("state_schema.sql"))?;
+                tx.execute_batch(include_str!("state_schema_v2.sql"))?;
                 tx.pragma_update(None, "application_id", APPLICATION_ID)?;
                 tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             }
@@ -57,15 +59,64 @@ impl StateStore {
         let application: i64 =
             connection.pragma_query_value(None, "application_id", |r| r.get(0))?;
         let version: i64 = connection.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        if application != APPLICATION_ID || version != SCHEMA_VERSION {
+        if application != APPLICATION_ID || !matches!(version, 1 | SCHEMA_VERSION) {
             return Err(format!("unsupported state database application/schema {application}/{version}; expected {APPLICATION_ID}/{SCHEMA_VERSION}").into());
         }
         connection.pragma_update(None, "foreign_keys", true)?;
+        if version == 1 {
+            let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            if tx.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))? == 1 {
+                tx.execute_batch(include_str!("state_schema_v2.sql"))?;
+                tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+            }
+            tx.commit()?;
+        }
         connection.pragma_update(None, "journal_mode", "WAL")?;
         connection.pragma_update(None, "synchronous", "FULL")?;
         connection.pragma_update(None, "cache_size", -2048)?;
         connection.pragma_update(None, "temp_store", "FILE")?;
         Ok(Self { connection })
+    }
+
+    /// Register this run's frozen tasks without requiring a preceding scan in
+    /// private benchmark directories. Historical task runs remain independent.
+    pub fn task_ledger(&mut self, run_id: &str, config: &LoadedConfig) -> Result<TaskLedger> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let dataset: String = tx.query_row(
+            "SELECT dataset_id FROM runs WHERE run_id=?1 AND status='RUNNING'",
+            [run_id],
+            |r| r.get(0),
+        )?;
+        let plan = plan_artifacts(&tx, run_id, &dataset, config)?;
+        let count = stream::<ExtractionTask>(
+            &config.work_root.join("extraction_plan.jsonl"),
+            |task| {
+                let record = serde_json::to_string(&task)?;
+                immutable(
+                    &tx,
+                    "extraction_tasks",
+                    "patch_id",
+                    &dataset,
+                    &task.patch_id,
+                    &record,
+                    || Ok(()),
+                )?;
+                tx.execute("INSERT INTO task_runs(run_id,dataset_id,patch_id,scene_id,record_json) VALUES(?1,?2,?3,?4,?5)",params![run_id,dataset,task.patch_id,task.scene_id,record])?;
+                Ok(())
+            },
+        )?;
+        if count != plan.task_count {
+            return Err("task run count differs from frozen plan".into());
+        }
+        tx.commit()?;
+        Ok(TaskLedger {
+            store: Arc::new(Mutex::new(Self::open(
+                &config.work_root.join("state.sqlite"),
+            )?)),
+            run_id: run_id.to_owned(),
+        })
     }
 
     pub fn begin_run(
@@ -229,6 +280,79 @@ impl StateStore {
         tracing::info!(stage, dataset_id = dataset, "stage state persisted");
         Ok(())
     }
+}
+
+#[derive(Clone)]
+pub struct TaskLedger {
+    store: Arc<Mutex<StateStore>>,
+    run_id: String,
+}
+
+impl TaskLedger {
+    pub fn begin_attempt(&self, patch: &str, attempt: u32) -> std::result::Result<(), String> {
+        let mut store = self.store.lock().map_err(|_| "task state mutex poisoned")?;
+        let tx = store
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| e.to_string())?;
+        let changed=tx.execute("UPDATE task_runs SET status='RUNNING',attempts=?1,last_error=NULL WHERE run_id=?2 AND patch_id=?3 AND attempts=?1-1 AND status IN ('PLANNED','FAILED')",params![attempt,self.run_id,patch]).map_err(|e|e.to_string())?;
+        if changed != 1 {
+            return Err("invalid task attempt transition".into());
+        }
+        tx.execute(
+            "INSERT INTO task_attempts(run_id,patch_id,attempt,status) VALUES(?1,?2,?3,'RUNNING')",
+            params![self.run_id, patch, attempt],
+        )
+        .map_err(|e| e.to_string())?;
+        sync_task(&tx, &self.run_id, patch).map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())
+    }
+
+    pub fn finish_attempt(
+        &self,
+        patch: &str,
+        attempt: u32,
+        outcome: std::result::Result<bool, (&str, &str)>,
+    ) -> std::result::Result<(), String> {
+        let (status, code, message) = match outcome {
+            Ok(false) => ("COMPLETED", None, None),
+            Ok(true) => ("SKIPPED", None, None),
+            Err((code, message)) => ("FAILED", Some(code), Some(message)),
+        };
+        let mut store = self.store.lock().map_err(|_| "task state mutex poisoned")?;
+        let tx = store
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| e.to_string())?;
+        let changed=tx.execute("UPDATE task_runs SET status=?1,last_error=?2 WHERE run_id=?3 AND patch_id=?4 AND status='RUNNING' AND attempts=?5",params![status,message,self.run_id,patch,attempt]).map_err(|e|e.to_string())?;
+        if changed != 1 {
+            return Err("invalid task completion transition".into());
+        }
+        if tx.execute("UPDATE task_attempts SET status=?1,error_code=?2,message=?3 WHERE run_id=?4 AND patch_id=?5 AND attempt=?6 AND status='RUNNING'",params![status,code,message,self.run_id,patch,attempt]).map_err(|e|e.to_string())? !=1 {
+            return Err("missing active task attempt".into());
+        }
+        sync_task(&tx, &self.run_id, patch).map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())
+    }
+
+    /// A failed dataset is discarded after workers join. Do not leave success
+    /// states referring to pairs removed with that temporary dataset.
+    pub fn abort(&self, message: &str) -> std::result::Result<(), String> {
+        let mut store = self.store.lock().map_err(|_| "task state mutex poisoned")?;
+        let tx = store
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| e.to_string())?;
+        tx.execute("UPDATE task_runs SET status='FAILED',last_error=?1 WHERE run_id=?2 AND status IN ('COMPLETED','RUNNING')",params![format!("DATASET_ABORTED: {message}"),self.run_id]).map_err(|e|e.to_string())?;
+        tx.execute("UPDATE task_attempts SET status='FAILED',error_code='DATASET_ABORTED',message=?1 WHERE run_id=?2 AND status='RUNNING'",params![message,self.run_id]).map_err(|e|e.to_string())?;
+        tx.execute("UPDATE extraction_tasks SET status=(SELECT r.status FROM task_runs r WHERE r.run_id=?1 AND r.dataset_id=extraction_tasks.dataset_id AND r.patch_id=extraction_tasks.patch_id),attempts=(SELECT r.attempts FROM task_runs r WHERE r.run_id=?1 AND r.dataset_id=extraction_tasks.dataset_id AND r.patch_id=extraction_tasks.patch_id) WHERE EXISTS(SELECT 1 FROM task_runs r WHERE r.run_id=?1 AND r.dataset_id=extraction_tasks.dataset_id AND r.patch_id=extraction_tasks.patch_id AND r.attempts>0)",[&self.run_id]).map_err(|e|e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())
+    }
+}
+
+fn sync_task(tx: &Transaction<'_>, run: &str, patch: &str) -> Result<()> {
+    tx.execute("UPDATE extraction_tasks SET status=(SELECT status FROM task_runs WHERE run_id=?1 AND patch_id=?2),attempts=(SELECT attempts FROM task_runs WHERE run_id=?1 AND patch_id=?2) WHERE patch_id=?2 AND dataset_id=(SELECT dataset_id FROM task_runs WHERE run_id=?1 AND patch_id=?2)",params![run,patch])?;
+    Ok(())
 }
 
 fn import_cache(

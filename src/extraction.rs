@@ -21,7 +21,9 @@ use crate::{
     discovery::{SceneMetadata, discover},
     label_cache::verified_cache_path,
     manifest::{ManifestRow, ManifestWriter},
+    retry::PatchError,
     split_plan::{ExtractionTask, PlanSummary, RejectionRecord, Split},
+    state_store::TaskLedger,
 };
 
 #[derive(Debug, Serialize)]
@@ -91,10 +93,28 @@ fn ratio_bucket(ratio: f64) -> usize {
 }
 
 pub fn extract(config: &LoadedConfig) -> Result<ExtractionSummary, String> {
-    crate::logging::stage("extract", "EXTRACTION_FAILED", || extract_inner(config))
+    extract_with_state(config, None)
 }
 
-fn extract_inner(config: &LoadedConfig) -> Result<ExtractionSummary, String> {
+pub fn extract_with_state(
+    config: &LoadedConfig,
+    ledger: Option<&TaskLedger>,
+) -> Result<ExtractionSummary, String> {
+    let result = crate::logging::stage("extract", "EXTRACTION_FAILED", || {
+        extract_inner(config, ledger)
+    });
+    if let (Err(error), Some(ledger)) = (&result, ledger)
+        && let Err(state_error) = ledger.abort(error)
+    {
+        tracing::error!(error_code="STATE_TASK_ABORT_FAILED",error=%state_error,"could not finalize discarded tasks");
+    }
+    result
+}
+
+fn extract_inner(
+    config: &LoadedConfig,
+    ledger: Option<&TaskLedger>,
+) -> Result<ExtractionSummary, String> {
     let plan: PlanSummary = read_json(&config.work_root.join("plan.json"))?;
     let plan_path = config.work_root.join("extraction_plan.jsonl");
     if plan.schema_version != 1
@@ -164,6 +184,7 @@ fn extract_inner(config: &LoadedConfig) -> Result<ExtractionSummary, String> {
         &plan_path,
         &temporary,
         &budget,
+        ledger,
     );
     match result {
         Ok(summary) => {
@@ -171,8 +192,10 @@ fn extract_inner(config: &LoadedConfig) -> Result<ExtractionSummary, String> {
                 let _ = fs::remove_dir_all(&temporary);
                 return Err("output root appeared during extraction".into());
             }
-            fs::rename(&temporary, &config.output_root)
-                .map_err(|e| format!("publish dataset: {e}"))?;
+            if let Err(error) = fs::rename(&temporary, &config.output_root) {
+                let _ = fs::remove_dir_all(&temporary);
+                return Err(format!("publish dataset: {error}"));
+            }
             tracing::info!(
                 completed = summary.completed_count,
                 rejected_nodata = summary.rejected_nodata_count,
@@ -195,6 +218,7 @@ fn extract_into(
     plan_path: &Path,
     root: &Path,
     budget: &ExtractionBudget,
+    ledger: Option<&TaskLedger>,
 ) -> Result<ExtractionSummary, String> {
     let metadata = root.join("metadata");
     fs::create_dir(&metadata).map_err(|e| format!("create metadata directory: {e}"))?;
@@ -249,7 +273,17 @@ fn extract_into(
         },
         |task| budget.weight(task),
         |_| WorkerState::new(),
-        |worker, tasks| process_chunk(worker, config, &scene_lookup, &assignments, root, tasks),
+        |worker, tasks| {
+            process_chunk(
+                worker,
+                config,
+                &scene_lookup,
+                &assignments,
+                root,
+                tasks,
+                ledger,
+            )
+        },
         |results| results.len(),
         |results| {
             for PatchResult { task, row, ratio } in results {
@@ -380,6 +414,8 @@ fn extract_into(
             "gdal_cache_bytes": config.gdal_cache_bytes,
             "manifest_buffer_bytes": config.manifest_buffer_bytes,
             "queue_capacity": config.queue_capacity,
+            "max_retries": config.max_retries,
+            "retry_delay_ms": config.retry_delay_ms,
             "software_version": env!("CARGO_PKG_VERSION"),
             "config_hash": config.config_hash,
             "plan_sha256": plan.plan_sha256,
@@ -421,6 +457,7 @@ fn process_chunk(
     assignments: &BTreeMap<&str, Split>,
     root: &Path,
     tasks: Vec<ExtractionTask>,
+    ledger: Option<&TaskLedger>,
 ) -> Result<Vec<PatchResult>, String> {
     let scene_id = tasks
         .first()
@@ -434,54 +471,87 @@ fn process_chunk(
             let scene = scenes
                 .get(scene_id.as_str())
                 .ok_or_else(|| format!("plan references unknown scene: {scene_id}"))?;
-            if scene_id != worker.scene_id {
-                let cache_path = verified_cache_path(config, scene)?;
-                worker.image = Some(
-                    Dataset::open(&scene.image.path)
-                        .map_err(|e| format!("open source image {scene_id}: {e}"))?,
-                );
-                worker.label = Some(
-                    Dataset::open(&cache_path)
-                        .map_err(|e| format!("open label cache {}: {e}", cache_path.display()))?,
-                );
-                worker.scene_id.clone_from(&scene_id);
-                tracing::debug!("worker source handles opened");
-            }
-            let image = worker.image.as_ref().expect("worker image opened");
-            let label = worker.label.as_ref().expect("worker label opened");
             let mut results = Vec::with_capacity(tasks.len());
             for task in tasks {
                 let row = crate::logging::context(
                     tracing::error_span!("patch", patch_id = %task.patch_id),
                     "EXTRACTION_PATCH_FAILED",
                     || {
-                        validate_task(config, scene, &task)?;
-                        if assignments.get(task.spatial_unit_id.as_str()) != Some(&task.split) {
-                            return Err(format!(
-                                "plan task split differs from spatial unit assignment: {}",
-                                task.patch_id
-                            ));
-                        }
-                        let ratio = image_nodata_ratio(image, &task)?;
-                        let mut row =
-                            ManifestRow::from_task(&task, scene, &config.config_hash, ratio);
-                        if ratio > config.max_nodata_ratio {
-                            row.status = "REJECTED".into();
-                            row.rejection_reason = Some("REJECTED_IMAGE_NODATA".into());
-                        } else {
-                            write_patch_pair(
-                                image,
-                                label,
-                                scene,
-                                &task,
-                                &root.join(&task.output_image_path),
-                                &root.join(&task.output_label_path),
-                            )?;
-                            row.image_path = Some(task.output_image_path.clone());
-                            row.label_path = Some(task.output_label_path.clone());
-                        }
-                        tracing::debug!(status = %row.status, "patch processed");
-                        Ok(row)
+                        crate::retry::patch(
+                            config.max_retries,
+                            config.retry_delay_ms,
+                            &task.patch_id,
+                            ledger,
+                            |_| {
+                                let result = (|| {
+                                    validate_task(config, scene, &task)
+                                        .map_err(PatchError::fatal)?;
+                                    if assignments.get(task.spatial_unit_id.as_str())
+                                        != Some(&task.split)
+                                    {
+                                        return Err(PatchError::fatal(format!(
+                                            "plan task split differs from spatial unit assignment: {}",
+                                            task.patch_id
+                                        )));
+                                    }
+                                    if scene_id != worker.scene_id {
+                                        let cache_path = verified_cache_path(config, scene)
+                                            .map_err(PatchError::fatal)?;
+                                        let image =
+                                            Dataset::open(&scene.image.path).map_err(|e| {
+                                                PatchError::io(format!(
+                                                    "open source image {scene_id}: {e}"
+                                                ))
+                                            })?;
+                                        let label = Dataset::open(&cache_path).map_err(|e| {
+                                            PatchError::io(format!(
+                                                "open label cache {}: {e}",
+                                                cache_path.display()
+                                            ))
+                                        })?;
+                                        worker.image = Some(image);
+                                        worker.label = Some(label);
+                                        worker.scene_id.clone_from(&scene_id);
+                                        tracing::debug!("worker source handles opened");
+                                    }
+                                    let image = worker.image.as_ref().expect("worker image opened");
+                                    let label = worker.label.as_ref().expect("worker label opened");
+                                    let ratio = image_nodata_ratio(image, &task)?;
+                                    let mut row = ManifestRow::from_task(
+                                        &task,
+                                        scene,
+                                        &config.config_hash,
+                                        ratio,
+                                    );
+                                    if ratio > config.max_nodata_ratio {
+                                        row.status = "REJECTED".into();
+                                        row.rejection_reason = Some("REJECTED_IMAGE_NODATA".into());
+                                    } else {
+                                        write_patch_pair(
+                                            image,
+                                            label,
+                                            scene,
+                                            &task,
+                                            &root.join(&task.output_image_path),
+                                            &root.join(&task.output_label_path),
+                                        )?;
+                                        row.image_path = Some(task.output_image_path.clone());
+                                        row.label_path = Some(task.output_label_path.clone());
+                                    }
+                                    tracing::debug!(status = %row.status, "patch processed");
+                                    let skipped = row.status == "REJECTED";
+                                    Ok((row, skipped))
+                                })();
+                                if result.is_err() {
+                                    // A failed GDAL read may leave failed blocks in
+                                    // its cache. Retry with fresh worker handles.
+                                    worker.image = None;
+                                    worker.label = None;
+                                    worker.scene_id.clear();
+                                }
+                                result
+                            },
+                        )
                     },
                 )?;
                 let ratio = row.image_nodata_ratio;
@@ -597,14 +667,14 @@ fn write_patch_pair(
     task: &ExtractionTask,
     image_path: &Path,
     label_path: &Path,
-) -> Result<(), String> {
+) -> Result<(), PatchError> {
     let image_temp = temporary_patch_path(image_path)?;
     let label_temp = temporary_patch_path(label_path)?;
     let result = (|| {
         write_window(source, scene, task, &image_temp)?;
         write_window(label, scene, task, &label_temp)?;
-        ensure_self_contained(&image_temp)?;
-        ensure_self_contained(&label_temp)?;
+        ensure_self_contained(&image_temp).map_err(PatchError::fatal)?;
+        ensure_self_contained(&label_temp).map_err(PatchError::fatal)?;
         verify_window(source, scene, task, &image_temp)?;
         verify_window(label, scene, task, &label_temp)?;
         fs::rename(&image_temp, image_path).map_err(|e| format!("publish image patch: {e}"))?;
@@ -612,10 +682,18 @@ fn write_patch_pair(
         Ok(())
     })();
     if result.is_err() {
-        let _ = fs::remove_file(&image_temp);
-        let _ = fs::remove_file(&label_temp);
-        let _ = fs::remove_file(image_path);
-        let _ = fs::remove_file(label_path);
+        for path in [&image_temp, &label_temp, image_path, label_path] {
+            let _ = fs::remove_file(path);
+            for suffix in [".msk", ".aux.xml"] {
+                let sidecar = path.with_file_name(format!(
+                    "{}{suffix}",
+                    path.file_name()
+                        .expect("validated patch path")
+                        .to_string_lossy()
+                ));
+                let _ = fs::remove_file(sidecar);
+            }
+        }
     }
     result
 }
@@ -652,7 +730,7 @@ fn write_window(
     scene: &SceneMetadata,
     task: &ExtractionTask,
     path: &Path,
-) -> Result<(), String> {
+) -> Result<(), PatchError> {
     let dtype = source
         .rasterband(1)
         .map_err(|e| format!("source band: {e}"))?
@@ -664,10 +742,10 @@ fn write_window(
             .band_type()
             != dtype
         {
-            return Err(format!(
+            return Err(PatchError::fatal(format!(
                 "mixed source band dtypes are unsupported: {}",
                 scene.scene_id
-            ));
+            )));
         }
     }
     match dtype {
@@ -681,7 +759,9 @@ fn write_window(
         GdalDataType::Int64 => write_typed::<i64>(source, scene, task, path),
         GdalDataType::Float32 => write_typed::<f32>(source, scene, task, path),
         GdalDataType::Float64 => write_typed::<f64>(source, scene, task, path),
-        other => Err(format!("unsupported image dtype: {other}")),
+        other => Err(PatchError::fatal(format!(
+            "unsupported image dtype: {other}"
+        ))),
     }
 }
 
@@ -690,7 +770,7 @@ fn write_typed<T: GdalType + Copy>(
     scene: &SceneMetadata,
     task: &ExtractionTask,
     path: &Path,
-) -> Result<(), String> {
+) -> Result<(), PatchError> {
     let options = RasterCreationOptions::from_iter(["COMPRESS=DEFLATE", "NUM_THREADS=1"]);
     let driver =
         DriverManager::get_driver_by_name("GTiff").map_err(|e| format!("GTiff driver: {e}"))?;
@@ -722,10 +802,10 @@ fn write_typed<T: GdalType + Copy>(
             .mask_flags()
             .map_err(|e| format!("source mask flags: {e}"))?;
         if !mask.is_all_valid() && !mask.is_nodata() && !mask.is_alpha() && !mask.is_per_dataset() {
-            return Err(format!(
+            return Err(PatchError::fatal(format!(
                 "scene {} has a per-band explicit mask that cannot be preserved in GTiff output",
                 scene.scene_id
-            ));
+            )));
         }
         let mut output_band = output
             .rasterband(index)
@@ -798,10 +878,10 @@ fn write_typed<T: GdalType + Copy>(
                 .map_err(|e| format!("source mask flags: {e}"))?
                 .is_per_dataset()
             {
-                return Err(format!(
+                return Err(PatchError::fatal(format!(
                     "scene {} has inconsistent band masks",
                     scene.scene_id
-                ));
+                )));
             }
         }
         let previous = gdal::config::get_thread_local_config_option("GDAL_TIFF_INTERNAL_MASK", "")
@@ -853,7 +933,7 @@ fn verify_window(
     scene: &SceneMetadata,
     task: &ExtractionTask,
     path: &Path,
-) -> Result<(), String> {
+) -> Result<(), PatchError> {
     let output =
         Dataset::open(path).map_err(|e| format!("reopen patch {}: {e}", path.display()))?;
     let mut transform = scene.geotransform;
@@ -865,10 +945,10 @@ fn verify_window(
         || output.spatial_ref().ok().and_then(|crs| crs.to_wkt().ok())
             != Some(scene.crs_wkt.clone())
     {
-        return Err(format!(
+        return Err(PatchError::fatal(format!(
             "patch metadata verification failed: {}",
             path.display()
-        ));
+        )));
     }
     for index in 1..=source.raster_count() {
         let input = source
@@ -888,7 +968,10 @@ fn verify_window(
             || input.scale() != actual.scale()
             || input.offset() != actual.offset()
         {
-            return Err(format!("patch band metadata mismatch: {}", path.display()));
+            return Err(PatchError::fatal(format!(
+                "patch band metadata mismatch: {}",
+                path.display()
+            )));
         }
         let equal = match input.band_type() {
             GdalDataType::UInt8 => verify_typed::<u8>(&input, &actual, task)?,
@@ -901,10 +984,17 @@ fn verify_window(
             GdalDataType::Int64 => verify_typed::<i64>(&input, &actual, task)?,
             GdalDataType::Float32 => verify_typed::<f32>(&input, &actual, task)?,
             GdalDataType::Float64 => verify_typed::<f64>(&input, &actual, task)?,
-            other => return Err(format!("unsupported source dtype: {other}")),
+            other => {
+                return Err(PatchError::fatal(format!(
+                    "unsupported source dtype: {other}"
+                )));
+            }
         };
         if !equal {
-            return Err(format!("patch pixel mismatch: {}", path.display()));
+            return Err(PatchError::fatal(format!(
+                "patch pixel mismatch: {}",
+                path.display()
+            )));
         }
         let source_mask = input
             .mask_flags()
@@ -914,7 +1004,10 @@ fn verify_window(
                 .mask_flags()
                 .map_err(|e| format!("patch mask flags: {e}"))?;
             if !output_mask.is_per_dataset() {
-                return Err(format!("patch mask metadata mismatch: {}", path.display()));
+                return Err(PatchError::fatal(format!(
+                    "patch mask metadata mismatch: {}",
+                    path.display()
+                )));
             }
             let size = (task.width as usize, task.height as usize);
             let expected = input
@@ -933,7 +1026,10 @@ fn verify_window(
                 .read_as::<u8>((0, 0), size, size, None)
                 .map_err(|e| format!("read patch mask: {e}"))?;
             if expected.data() != got.data() {
-                return Err(format!("patch mask pixel mismatch: {}", path.display()));
+                return Err(PatchError::fatal(format!(
+                    "patch mask pixel mismatch: {}",
+                    path.display()
+                )));
             }
         }
     }
@@ -1025,6 +1121,92 @@ fn file_sha256(path: &Path) -> Result<String, String> {
 mod tests {
     use super::*;
     use gdal::Metadata;
+
+    #[test]
+    fn retry_cleans_a_half_published_pair_before_rewriting_it() {
+        use crate::{
+            discovery::SourceFileInfo,
+            geometry::{Footprint, PlanningFootprint},
+        };
+        let root = std::env::temp_dir().join(format!("uhr-pair-retry-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let image_path = root.join("image.tif");
+        let label_path = root.join("label.tif");
+        fs::create_dir(&label_path).unwrap(); // Force the label rename to fail after image rename.
+        let driver = DriverManager::get_driver_by_name("MEM").unwrap();
+        let mut image = driver.create_with_band_type::<u16, _>("", 2, 2, 1).unwrap();
+        let mut label = driver.create_with_band_type::<u8, _>("", 2, 2, 1).unwrap();
+        let gt = [500000., 1., 0., 1000000., 0., -1.];
+        let crs = SpatialRef::from_epsg(32633).unwrap();
+        for dataset in [&mut image, &mut label] {
+            dataset.set_geo_transform(&gt).unwrap();
+            dataset.set_spatial_ref(&crs).unwrap();
+            dataset
+                .rasterband(1)
+                .unwrap()
+                .set_color_interpretation(gdal::raster::ColorInterpretation::GrayIndex)
+                .unwrap();
+        }
+        image
+            .rasterband(1)
+            .unwrap()
+            .write(
+                (0, 0),
+                (2, 2),
+                &mut Buffer::new((2, 2), vec![7u16, 8, 9, 10]),
+            )
+            .unwrap();
+        label
+            .rasterband(1)
+            .unwrap()
+            .write((0, 0), (2, 2), &mut Buffer::new((2, 2), vec![1u8, 0, 1, 0]))
+            .unwrap();
+        let footprint = Footprint::from_window(gt, 0, 0, 2, 2).unwrap();
+        let file = SourceFileInfo {
+            path: "source".into(),
+            size: 0,
+            mtime_seconds: 0,
+            mtime_nanos: 0,
+        };
+        let scene = SceneMetadata {
+            scene_id: "scene".into(),
+            scene_group_id: "group".into(),
+            image: file.clone(),
+            label: file,
+            source_fingerprint: "source".into(),
+            width: 2,
+            height: 2,
+            bands: vec![],
+            compression: None,
+            block_organization: "small".into(),
+            geotransform: gt,
+            crs_wkt: crs.to_wkt().unwrap(),
+            planning_footprint: PlanningFootprint {
+                vertices: footprint.corners.to_vec(),
+                bbox: footprint.bbox,
+            },
+            footprint,
+        };
+        let task:ExtractionTask=serde_json::from_value(serde_json::json!({"patch_id":"aaa","scene_id":"scene","scene_group_id":"group","spatial_unit_id":"unit","split":"train","pixel_x":0,"pixel_y":0,"width":2,"height":2,"world_bbox":scene.footprint.bbox,"class_histogram":[2,2],"valid_pixel_count":4,"valid_ratio":1.,"output_image_path":"image.tif","output_label_path":"label.tif"})).unwrap();
+        let mut attempts = 0;
+        crate::retry::patch(2, 0, &task.patch_id, None, |_| {
+            attempts += 1;
+            let result = write_patch_pair(&image, &label, &scene, &task, &image_path, &label_path);
+            if result.is_err() {
+                assert!(!image_path.exists());
+                assert!(!temporary_patch_path(&image_path).unwrap().exists());
+                assert!(!temporary_patch_path(&label_path).unwrap().exists());
+                fs::remove_dir(&label_path).unwrap();
+            }
+            result.map(|_| ((), false))
+        })
+        .unwrap();
+        assert_eq!(attempts, 2);
+        verify_window(&image, &scene, &task, &image_path).unwrap();
+        verify_window(&label, &scene, &task, &label_path).unwrap();
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 2);
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn nodata_optimization_keeps_any_band_and_dataset_tuple_mask_semantics() {

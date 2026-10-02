@@ -27,6 +27,31 @@ struct RawConfig {
     work: Work,
     #[serde(default)]
     performance: Performance,
+    #[serde(default)]
+    execution: Execution,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Execution {
+    #[serde(default = "default_retries")]
+    max_retries: u32,
+    #[serde(default = "default_retry_delay")]
+    retry_delay_ms: u64,
+}
+fn default_retries() -> u32 {
+    2
+}
+fn default_retry_delay() -> u64 {
+    25
+}
+impl Default for Execution {
+    fn default() -> Self {
+        Self {
+            max_retries: default_retries(),
+            retry_delay_ms: default_retry_delay(),
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -229,6 +254,8 @@ impl Default for Performance {
 
 #[derive(Debug)]
 pub struct LoadedConfig {
+    pub max_retries: u32,
+    pub retry_delay_ms: u64,
     pub workers: usize,
     pub memory_budget_bytes: usize,
     pub gdal_cache_bytes: usize,
@@ -397,6 +424,9 @@ impl LoadedConfig {
             return Err("spatial unit dimensions must be multiples of patch dimensions".into());
         }
         ratio("patch.min_valid_ratio", raw.patch.min_valid_ratio, false)?;
+        if raw.execution.max_retries > 8 || raw.execution.retry_delay_ms > 60_000 {
+            return Err("execution requires max_retries <= 8 and retry_delay_ms <= 60000".into());
+        }
         ratio(
             "image_filter.max_nodata_ratio",
             raw.image_filter.max_nodata_ratio,
@@ -479,6 +509,8 @@ impl LoadedConfig {
             labels_dir,
             output_root,
             work_root,
+            max_retries: raw.execution.max_retries,
+            retry_delay_ms: raw.execution.retry_delay_ms,
             planning_crs: raw.spatial.planning_crs,
             patch_width: raw.patch.width,
             patch_height: raw.patch.height,
@@ -720,6 +752,30 @@ root = "out"
         let zero = fixture.parse(&valid().replace("0.25", "0.0")).unwrap();
         let negative_zero = fixture.parse(&valid().replace("0.25", "-0.0")).unwrap();
         assert_eq!(zero.config_hash, negative_zero.config_hash);
+    }
+
+    #[test]
+    fn retry_policy_is_bounded_and_excluded_from_content_hash() {
+        let fixture = Fixture::new();
+        let original = fixture.parse(&valid()).unwrap();
+        assert_eq!(original.max_retries, 2);
+        for (retries, delay) in [(0, 0), (8, 60000)] {
+            let config = fixture
+                .parse(&format!(
+                    "{}\n[execution]\nmax_retries={retries}\nretry_delay_ms={delay}\n",
+                    valid()
+                ))
+                .unwrap();
+            assert_eq!(config.config_hash, original.config_hash);
+            assert_eq!(config.max_retries, retries);
+        }
+        for policy in ["max_retries=9", "retry_delay_ms=60001"] {
+            assert!(
+                fixture
+                    .parse(&format!("{}\n[execution]\n{policy}\n", valid()))
+                    .is_err()
+            );
+        }
     }
 
     #[test]

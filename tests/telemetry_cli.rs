@@ -389,6 +389,33 @@ workers = 4
         .flat_map(|resource| &resource.scope_metrics)
         .flat_map(|scope| &scope.metrics)
         .collect();
+    let attempts = metrics
+        .iter()
+        .find(|metric| metric.name == "uhr.patch.attempts")
+        .unwrap();
+    let Some(Data::Sum(sum)) = &attempts.data else {
+        panic!("attempts require an SDK counter")
+    };
+    assert!(sum.is_monotonic);
+    let task_count = fs::read_to_string(root.join(".work/extraction_plan.jsonl"))
+        .unwrap()
+        .lines()
+        .count();
+    let total: i64 = sum
+        .data_points
+        .iter()
+        .map(|point| match point.value {
+            Some(Number::AsInt(value)) => value,
+            _ => panic!("integer attempt count required"),
+        })
+        .sum();
+    assert_eq!(total, task_count as i64);
+    assert!(sum.data_points.iter().all(|point| {
+        point
+            .attributes
+            .iter()
+            .all(|attribute| attribute.key != "patch_id")
+    }));
     for (name, bound) in [
         ("uhr.pipeline.admitted_bytes", 1024.0 * 1024.0 * 1024.0),
         ("uhr.pipeline.admitted_chunks", 12.0),

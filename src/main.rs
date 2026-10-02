@@ -9,9 +9,9 @@ use std::{
 use clap::{Parser, Subcommand};
 
 use uhr_preprocessor::{
-    candidate_scan::scan, config::LoadedConfig, discovery::discover, extraction::extract,
-    label_cache::prepare_labels, logging, split_plan::plan, state_store::StateStore,
-    validator::validate_base,
+    candidate_scan::scan, config::LoadedConfig, discovery::discover,
+    extraction::extract_with_state, label_cache::prepare_labels, logging, split_plan::plan,
+    state_store::StateStore, validator::validate_base,
 };
 
 #[derive(Parser)]
@@ -236,7 +236,15 @@ fn execute(command: Command, state: &mut RunState<'_>) -> Result<(), String> {
             Ok(())
         }
         Command::Extract => {
-            let result = extract(config)?;
+            state.current_stage = "state-tasks";
+            let ledger = logging::stage("state-tasks", "STATE_TASKS_FAILED", || {
+                state
+                    .store
+                    .task_ledger(state.run_id, config)
+                    .map_err(|e| e.to_string())
+            })?;
+            state.current_stage = stage;
+            let result = extract_with_state(config, Some(&ledger))?;
             state.record(stage, &result)?;
             tracing::info!(stage, completed = result.completed_count,
                 rejected_nodata = result.rejected_nodata_count, dataset = %config.output_root.display(),

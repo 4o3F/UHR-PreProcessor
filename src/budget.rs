@@ -131,6 +131,8 @@ impl ExtractionBudget {
         reserved = add(reserved, mul(add(catalogue, json_size(plan)?)?, 4)?)?;
         reserved = add(reserved, footers)?;
         reserved = add(reserved, add(32 * MIB, mul(config.workers, 2 * MIB)?)?)?;
+        // CLI metadata ledger plus the shared task-state connection, 2 MiB each.
+        reserved = add(reserved, 4 * MIB)?;
         // At most 32 prefetched descriptors, one lookahead, plus the bounded
         // serialized plan line and decode copy. No pixel prefetch is allowed.
         reserved = add(reserved, mul(metadata, 33 * 3 + 54)?)?;

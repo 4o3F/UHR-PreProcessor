@@ -161,6 +161,11 @@ pub(crate) fn pipeline_wait(queue: &'static str, seconds: f64) {
         "histogram.uhr.pipeline.wait_seconds" = seconds, queue });
 }
 
+pub(crate) fn patch_attempt(outcome: &'static str) {
+    tracing::event!(target: METRICS_TARGET, tracing::Level::INFO, {
+        "monotonic_counter.uhr.patch.attempts" = 1u64, outcome });
+}
+
 pub(crate) fn manifest_sample(
     rows: usize,
     row_bytes: usize,

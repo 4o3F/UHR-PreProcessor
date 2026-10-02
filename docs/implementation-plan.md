@@ -2,7 +2,7 @@
 
 日期：2026-09-29  
 依据：[PRD Draft v1.1](PRD%20v1.md)，重点对应第 48、49、52、54 节。  
-状态：P1.1～P1.7 的合成数据正确性闭环及 P2.1～P2.3 并行执行/预算/受控汇总已实现；P2.4 工具、真实标签和完整扫描/规划已实施，恢复 G: 测试后单组 tiled 的九组真实提取/Validator/压力对照通过，striped、全量和正式业务参数仍待验收。P3.1 SQLite 阶段持久化已通过合成验证，下一步 P3.2；Phase 1 完整真实业务验收仍待进行。
+状态：P1.1～P1.7 的合成数据正确性闭环及 P2.1～P2.3 并行执行/预算/受控汇总已实现；P2.4 工具、真实标签和完整扫描/规划已实施，恢复 G: 测试后单组 tiled 的九组真实提取/Validator/压力对照通过，striped、全量和正式业务参数仍待验收。P3.1/P3.2 状态持久化与有限重试已通过回归验证，下一步 P3.3；Phase 1 完整真实业务验收仍待进行。
 
 ## 1. 已确认范围与仓库现状
 
@@ -33,7 +33,7 @@
 |---|---|---|---|
 | Phase 1 — Correctness First | 串行完整流水线、不可变提取计划、GeoTIFF 输出、Parquet Manifest、独立校验 | AC-01～10、13～16；AC-11 的串行基线 | 合成数据闭环通过；真实数据待验收 |
 | Phase 2 — Parallel Engine | 有限队列、worker 独立句柄、局部性调度、内存预算 | AC-10、11；并行与串行结果一致 | P2.1～P2.3 合成验证通过；P2.4 单组 G: tiled 九组对照通过，其余阶段出口 TODO |
-| Phase 3 — Operational Reliability | SQLite 状态、恢复、重试、完整统计、dry-run、benchmark | AC-12；故障注入和输入变更检查 | 用户要求先行推进；P3.1 合成验证通过，P3.2～P3.5 TODO |
+| Phase 3 — Operational Reliability | SQLite 状态、恢复、重试、完整统计、dry-run、benchmark | AC-12；故障注入和输入变更检查 | 用户要求先行推进；P3.1/P3.2 验证通过，P3.3～P3.5 TODO |
 | Phase 4 — Augmentation & Advanced Dataset Planning | Train-only 增强、来源校验、增强限额、改进空间规划 | AC-17～21；回归 AC-01～16 | 未开始 |
 
 每个子步骤应交付可验证的行为和必要测试。完成一个阶段后，记录测试证据、限制和下一阶段入口；尚未通过的要求保留 TODO，不能记为完成。
@@ -394,3 +394,12 @@ GDAL 的 [PNG 驱动文档](https://gdal.org/en/stable/drivers/raster/png.html)�
 - 九组真实提取与独立 Validator 全部通过，同规模各 workers 的文件内容摘要完全一致；SDK 受控占用符合容量且退出归零。提取峰值 RSS 104.38～142.87 MiB，Validator 101.66～106.91 MiB；固定 workers 的规模增长为 3.55/15.27/14.87 MiB，符合预声明容差。没有重置 OS 缓存，不把观测吞吐解释为隔离加速比或设备带宽。
 - SQLite 四份状态库完整性和外键检查通过，20 次 CLI run 全部 COMPLETED，无 error；基础库保存全量计划与候选，压力子集只记录冻结计划和产物引用。20 份原始 OTLP 包和日志保留，通过校验的临时 dataset 已自动清理；当前没有后台测试任务。
 - 证据归档 [p2.4-g-direct-tiled.json](evidence/p2.4-g-direct-tiled.json)，实际记录见 [单组 G: 验证](p2.4-g-direct-validation.md)。本条替代单组真实 tiled 子集的延期状态；striped、完整计划、37 场景和生产业务验收仍为 TODO，不宣布 P2.4/Phase 2 或第一版完成。下一步 P3.2，开始前另行说明计划。
+
+### 2026-10-01：P3.2 任务生命周期与有限重试
+
+- 审核过的前一批改动已提交并推送 `e0055a1`。开始本步前已说明模块、任务/尝试事务、错误分类、验收与 P3.3 恢复边界。SQLite schema v2 新增逐 run 的任务/尝试审计，事务升级保留 v1 数据，状态为 PLANNED/RUNNING/COMPLETED/FAILED/SKIPPED；冻结任务和 split 不改写，nodata SKIPPED 保留原 Manifest 拒绝语义。
+- `[execution]` 默认 max_retries=2、retry_delay_ms=25，范围 0～8/0～60000，不进入内容哈希。只对 patch 打开/读取/写入/发布 I/O 有限重试，失败清理文件对并重新打开句柄；数据安全、来源/计划、保真及状态事务错误直接失败。整体失败清理临时数据集并回退已写任务状态，保留各次尝试审计，不发布部分数据。
+- 状态连接共享串行写入，数据库事务锁不覆盖像素处理；预算额外预留 4 MiB SQLite page cache。attempt span 和 `uhr.patch.attempts` 使用 tracing/OpenTelemetry SDK，不手工聚合运行指标。run.json 仅新增执行参数来源。
+- 实际验证：75 项全目标测试、fmt、Clippy `-D warnings` 和禁止输出宏检查通过。覆盖暂时/永久 I/O、fatal 不重试、非法转换、SKIPPED、失败回退、v1 保留升级、文件对半发布清理及 CLI 损坏 DEFLATE 块两次耗尽；原有空间、保真、混合波段与 SDK 生命周期回归通过。
+- 真实 G: 同一 tiled 冻结计划的 64-task 子集 × 1/2/4 workers 全部通过独立 Validator、受控上界、退出归零；文件摘要与 P3.1 基线一致，提取 RSS 为 109.05/114.32/130.58 MiB。SQLite 完整性/外键通过，6 次 run、192 tasks/attempts COMPLETED，无临时数据集遗留。详见 [P3.2 验证](p3.2-validation.md) 和 [证据](evidence/p3.2-g-tiled-smoke.json)。
+- 限制与下一步：64-task 回归不替代新增状态写入后的 256/1024 规模验收；striped、全量与生产参数仍 TODO。本步没有跨进程恢复；文件/数据库提交错位、遗留 RUNNING、输出复核和工作目录并发保护归 P3.3，进入前另行说明计划。Phase 3 与第一版不标完成。
