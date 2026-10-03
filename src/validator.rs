@@ -547,6 +547,7 @@ fn measure_nodata_ratio(source: &Dataset, task: &ExtractionTask) -> Result<f64, 
             }
         }
         match band.band_type() {
+            #[cfg(gdal_has_int64)]
             GdalDataType::UInt64 => {
                 if let Some(nodata) = band.no_data_value_u64() {
                     let values = band
@@ -560,6 +561,7 @@ fn measure_nodata_ratio(source: &Dataset, task: &ExtractionTask) -> Result<f64, 
                     }
                 }
             }
+            #[cfg(gdal_has_int64)]
             GdalDataType::Int64 => {
                 if let Some(nodata) = band.no_data_value_i64() {
                     let values = band
@@ -591,7 +593,9 @@ fn measure_nodata_ratio(source: &Dataset, task: &ExtractionTask) -> Result<f64, 
 
 fn same_band_nodata(source: &RasterBand<'_>, actual: &RasterBand<'_>) -> bool {
     match source.band_type() {
+        #[cfg(gdal_has_int64)]
         GdalDataType::UInt64 => source.no_data_value_u64() == actual.no_data_value_u64(),
+        #[cfg(gdal_has_int64)]
         GdalDataType::Int64 => source.no_data_value_i64() == actual.no_data_value_i64(),
         _ => match (source.no_data_value(), actual.no_data_value()) {
             (None, None) => true,
@@ -608,12 +612,15 @@ fn same_pixels(
 ) -> Result<bool, String> {
     match source.band_type() {
         GdalDataType::UInt8 => same_typed::<u8>(source, actual, task),
+        #[cfg(gdal_has_int8)]
         GdalDataType::Int8 => same_typed::<i8>(source, actual, task),
         GdalDataType::UInt16 => same_typed::<u16>(source, actual, task),
         GdalDataType::Int16 => same_typed::<i16>(source, actual, task),
         GdalDataType::UInt32 => same_typed::<u32>(source, actual, task),
         GdalDataType::Int32 => same_typed::<i32>(source, actual, task),
+        #[cfg(gdal_has_int64)]
         GdalDataType::UInt64 => same_typed::<u64>(source, actual, task),
+        #[cfg(gdal_has_int64)]
         GdalDataType::Int64 => same_typed::<i64>(source, actual, task),
         GdalDataType::Float32 => same_typed::<f32>(source, actual, task),
         GdalDataType::Float64 => same_typed::<f64>(source, actual, task),
@@ -627,7 +634,11 @@ trait SameValue: GdalType + Copy {
 macro_rules! integer_same { ($($t:ty),*) => { $(impl SameValue for $t {
     fn same(self, other: Self) -> bool { self == other }
 })* }; }
-integer_same!(u8, i8, u16, i16, u32, i32, u64, i64);
+integer_same!(u8, u16, i16, u32, i32);
+#[cfg(gdal_has_int8)]
+integer_same!(i8);
+#[cfg(gdal_has_int64)]
+integer_same!(u64, i64);
 impl SameValue for f32 {
     fn same(self, other: Self) -> bool {
         self == other || (self.is_nan() && other.is_nan())

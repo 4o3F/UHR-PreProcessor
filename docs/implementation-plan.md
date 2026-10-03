@@ -431,3 +431,10 @@ GDAL 的 [PNG 驱动文档](https://gdal.org/en/stable/drivers/raster/png.html)�
 - 实际 SIGKILL 后改变 seed 并重新规划，或保持大小/mtime 原位改变源样本，旧 checkpoint 均拒绝复用；上下文 marker 和所有 checkpoint 文件摘要不变。恢复原始配置/来源后继续运行，完整产物对照和 Validator 通过。
 - 实际验证：97 项全目标回归、Clippy -D warnings、fmt/diff/禁止输出宏、release CLI/examples 构建通过；新增十项 release 恢复测试通过。OTLP 沙箱回环端口拒绝后在沙箱外完整重跑退出 0。详情见 [P3.5 验证](p3.5-validation.md) 和 [两种构建的矩阵证据](evidence/p3.5-recovery-matrix.json)。
 - 限制/TODO：G:/F: 原始路径在沙箱外均 ENOENT，没有本步真实规模恢复/RSS/checksum 成本验收；进程 SIGKILL 和精确持久化状态模拟不等于断电或介质故障，Windows 矩阵未验证。Phase 3 及第一版 DoD 不宣称完成；保留各阶段真实数据出口，后续功能步骤为 P4.1，开始前另行说明。
+
+### 2026-10-03：系统库动态链接 binary 与 Ubuntu 22.04 CI
+
+- 按用户新增要求完成分发/兼容性工作；开始前说明动态链接、发行版 ABI、构建与运行容器、模块、验收及限制，本轮不启动 P4.1。CI 分别在 Ubuntu 22.04/24.04 原生库环境构建 x86_64 release，检查 ELF GDAL/SQLite 和 glibc 要求，打包许可证/说明/构建信息/SHA-256 并上传 artifact；新运行容器下载校验，实际执行混合 3/4/5 波段流水线。
+- `build.rs` 根据 gdal-sys 报告的系统版本启用 Int8/Int64/UInt64 API，修复 GDAL 3.4 编译；提取和 Validator 保留旧库支持的原始 dtype/值与严格元数据检查。重试测试改用实际 TIFF 来源，避免旧 MEM 默认 scale/offset 表示差异干扰半对文件清理测试。
+- 实际验证：22.04 与本地 24.04 各 97 项全目标回归、Clippy、release 与混合波段流水线通过；22.04 产物最高要求 GLIBC_2.35，24.04 为 GLIBC_2.38。22.04 tar.gz 在另一套无 Rust/开发库环境中 SHA-256/帮助/版本及 170 patch 的 dry-run/提取/Validator/恢复通过。fmt/diff/Python/YAML/Bash/actionlint 通过，Rust 禁止输出宏无匹配。详见 [binary 分发与验收记录](binary-distribution.md)。
+- 限制/TODO：GitHub 远端 workflow 及 24.04 干净运行容器的实际验收待 CI。只覆盖 x86_64 和对应原生 GDAL ABI，真实数据压力及此前阶段出口仍保留 TODO，不宣称 Phase 3/第一版完成。

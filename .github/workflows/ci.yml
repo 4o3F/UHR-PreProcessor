@@ -1,14 +1,113 @@
 name: CI
-on: [push, pull_request]
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   rust:
-    runs-on: ubuntu-latest
+    name: Build and test Ubuntu ${{ matrix.ubuntu }} (x86_64)
+    runs-on: ubuntu-24.04
+    # Build against the distribution's own libc/GDAL, not the runner's libraries.
+    container: ubuntu:${{ matrix.ubuntu }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        ubuntu: ['22.04', '24.04']
+        include:
+          - ubuntu: '22.04'
+            glibc: '2.35'
+            gdal_soname: 'libgdal.so.30'
+          - ubuntu: '24.04'
+            glibc: '2.39'
+            gdal_soname: 'libgdal.so.34'
+    defaults:
+      run:
+        shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential binutils ca-certificates curl git pkg-config libgdal-dev libsqlite3-dev python3
+      - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
-      - run: sudo apt-get update && sudo apt-get install -y libgdal-dev gdal-bin libsqlite3-dev
       - run: cargo fmt --all -- --check
       - run: cargo clippy --all-targets --locked -- -D warnings
-      - run: cargo test --locked
+      - run: cargo test --all-targets --locked
+      - run: cargo build --release --locked --bin uhr-preprocessor
+      - name: Check binary ABI and package
+        run: |
+          python3 scripts/check_binary.py target/release/uhr-preprocessor '${{ matrix.glibc }}' '${{ matrix.gdal_soname }}'
+          package="uhr-preprocessor-ubuntu-${{ matrix.ubuntu }}-x86_64"
+          mkdir -p "dist/$package"
+          cp target/release/uhr-preprocessor LICENSE "dist/$package/"
+          cp docs/binary-distribution.md "dist/$package/README.md"
+          {
+            rustc --version
+            git rev-parse HEAD
+            gdal-config --version
+            dpkg-query -W libc6 libgdal-dev libsqlite3-0
+            readelf -d target/release/uhr-preprocessor
+          } > "dist/$package/build-info.txt"
+          tar -C dist -czf "dist/$package.tar.gz" "$package"
+          cd dist || exit 1
+          sha256sum "$package.tar.gz" > "$package.tar.gz.sha256"
+      - name: Upload binary archive and checksum as Actions artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: uhr-preprocessor-ubuntu-${{ matrix.ubuntu }}-x86_64
+          path: |
+            dist/*.tar.gz
+            dist/*.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+  runtime:
+    name: Runtime-only Ubuntu ${{ matrix.ubuntu }}
+    needs: rust
+    runs-on: ubuntu-24.04
+    container: ubuntu:${{ matrix.ubuntu }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        ubuntu: ['22.04', '24.04']
+        include:
+          - ubuntu: '22.04'
+            gdal_package: libgdal30
+          - ubuntu: '24.04'
+            gdal_package: libgdal34t64
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install runtime libraries and fixture generator
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates '${{ matrix.gdal_package }}' libsqlite3-0 python3-gdal
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v8
+        with:
+          name: uhr-preprocessor-ubuntu-${{ matrix.ubuntu }}-x86_64
+          path: dist
+      - name: Verify and run packaged binary without Rust or development libraries
+        run: |
+          cd dist || exit 1
+          sha256sum --check ./*.sha256
+          tar -xzf ./*.tar.gz
+          cd .. || exit 1
+          test ! -e /usr/bin/gdal-config
+          test ! -e /usr/include/sqlite3.h
+          if command -v cargo; then exit 1; fi
+          binary="$PWD/dist/uhr-preprocessor-ubuntu-${{ matrix.ubuntu }}-x86_64/uhr-preprocessor"
+          ldd "$binary"
+          "$binary" --help
+          "$binary" --version
+          python3 -s scripts/smoke_binary.py "$binary"

@@ -681,6 +681,7 @@ fn image_nodata_ratio(source: &Dataset, task: &ExtractionTask) -> Result<f64, St
         let size = (task.width as usize, task.height as usize);
         let origin = (task.pixel_x as isize, task.pixel_y as isize);
         match band.band_type() {
+            #[cfg(gdal_has_int64)]
             GdalDataType::UInt64 => {
                 if let Some(nodata) = band.no_data_value_u64() {
                     let values = band
@@ -696,6 +697,7 @@ fn image_nodata_ratio(source: &Dataset, task: &ExtractionTask) -> Result<f64, St
                     }
                 }
             }
+            #[cfg(gdal_has_int64)]
             GdalDataType::Int64 => {
                 if let Some(nodata) = band.no_data_value_i64() {
                     let values = band
@@ -886,12 +888,15 @@ fn write_window(
     }
     match dtype {
         GdalDataType::UInt8 => write_typed::<u8>(source, scene, task, path),
+        #[cfg(gdal_has_int8)]
         GdalDataType::Int8 => write_typed::<i8>(source, scene, task, path),
         GdalDataType::UInt16 => write_typed::<u16>(source, scene, task, path),
         GdalDataType::Int16 => write_typed::<i16>(source, scene, task, path),
         GdalDataType::UInt32 => write_typed::<u32>(source, scene, task, path),
         GdalDataType::Int32 => write_typed::<i32>(source, scene, task, path),
+        #[cfg(gdal_has_int64)]
         GdalDataType::UInt64 => write_typed::<u64>(source, scene, task, path),
+        #[cfg(gdal_has_int64)]
         GdalDataType::Int64 => write_typed::<i64>(source, scene, task, path),
         GdalDataType::Float32 => write_typed::<f32>(source, scene, task, path),
         GdalDataType::Float64 => write_typed::<f64>(source, scene, task, path),
@@ -964,6 +969,7 @@ fn write_typed<T: GdalType + Copy>(
             .map_err(|e| format!("write patch window: {e}"))?;
         crate::logging::raster_write(&buffer);
         match input_band.band_type() {
+            #[cfg(gdal_has_int64)]
             GdalDataType::UInt64 => {
                 if let Some(nodata) = input_band.no_data_value_u64() {
                     output_band
@@ -971,6 +977,7 @@ fn write_typed<T: GdalType + Copy>(
                         .map_err(|e| format!("set UInt64 nodata: {e}"))?;
                 }
             }
+            #[cfg(gdal_has_int64)]
             GdalDataType::Int64 => {
                 if let Some(nodata) = input_band.no_data_value_i64() {
                     output_band
@@ -1098,7 +1105,9 @@ fn verify_window(
             .rasterband(index)
             .map_err(|e| format!("patch band: {e}"))?;
         let nodata_equal = match input.band_type() {
+            #[cfg(gdal_has_int64)]
             GdalDataType::UInt64 => input.no_data_value_u64() == actual.no_data_value_u64(),
+            #[cfg(gdal_has_int64)]
             GdalDataType::Int64 => input.no_data_value_i64() == actual.no_data_value_i64(),
             _ => same_nodata(input.no_data_value(), actual.no_data_value()),
         };
@@ -1115,12 +1124,15 @@ fn verify_window(
         }
         let equal = match input.band_type() {
             GdalDataType::UInt8 => verify_typed::<u8>(&input, &actual, task)?,
+            #[cfg(gdal_has_int8)]
             GdalDataType::Int8 => verify_typed::<i8>(&input, &actual, task)?,
             GdalDataType::UInt16 => verify_typed::<u16>(&input, &actual, task)?,
             GdalDataType::Int16 => verify_typed::<i16>(&input, &actual, task)?,
             GdalDataType::UInt32 => verify_typed::<u32>(&input, &actual, task)?,
             GdalDataType::Int32 => verify_typed::<i32>(&input, &actual, task)?,
+            #[cfg(gdal_has_int64)]
             GdalDataType::UInt64 => verify_typed::<u64>(&input, &actual, task)?,
+            #[cfg(gdal_has_int64)]
             GdalDataType::Int64 => verify_typed::<i64>(&input, &actual, task)?,
             GdalDataType::Float32 => verify_typed::<f32>(&input, &actual, task)?,
             GdalDataType::Float64 => verify_typed::<f64>(&input, &actual, task)?,
@@ -1187,7 +1199,11 @@ macro_rules! integer_equal {
         fn same(self, other: Self) -> bool { self == other }
     })* };
 }
-integer_equal!(u8, i8, u16, i16, u32, i32, u64, i64);
+integer_equal!(u8, u16, i16, u32, i32);
+#[cfg(gdal_has_int8)]
+integer_equal!(i8);
+#[cfg(gdal_has_int64)]
+integer_equal!(u64, i64);
 
 impl PixelEqual for f32 {
     fn same(self, other: Self) -> bool {
@@ -1277,9 +1293,17 @@ mod tests {
         let image_path = root.join("image.tif");
         let label_path = root.join("label.tif");
         fs::create_dir(&label_path).unwrap(); // Force the label rename to fail after image rename.
-        let driver = DriverManager::get_driver_by_name("MEM").unwrap();
-        let mut image = driver.create_with_band_type::<u16, _>("", 2, 2, 1).unwrap();
-        let mut label = driver.create_with_band_type::<u8, _>("", 2, 2, 1).unwrap();
+        // Use the same source driver as the pipeline. GDAL 3.4 MEM reports explicit
+        // identity scale/offset, while GTiff represents those defaults as absent.
+        let driver = DriverManager::get_driver_by_name("GTiff").unwrap();
+        let source_image_path = root.join("source-image.tif");
+        let source_label_path = root.join("source-label.tif");
+        let mut image = driver
+            .create_with_band_type::<u16, _>(&source_image_path, 2, 2, 1)
+            .unwrap();
+        let mut label = driver
+            .create_with_band_type::<u8, _>(&source_label_path, 2, 2, 1)
+            .unwrap();
         let gt = [500000., 1., 0., 1000000., 0., -1.];
         let crs = SpatialRef::from_epsg(32633).unwrap();
         for dataset in [&mut image, &mut label] {
@@ -1305,6 +1329,10 @@ mod tests {
             .unwrap()
             .write((0, 0), (2, 2), &mut Buffer::new((2, 2), vec![1u8, 0, 1, 0]))
             .unwrap();
+        image.close().unwrap();
+        label.close().unwrap();
+        let image = Dataset::open(&source_image_path).unwrap();
+        let label = Dataset::open(&source_label_path).unwrap();
         let footprint = Footprint::from_window(gt, 0, 0, 2, 2).unwrap();
         let file = SourceFileInfo {
             path: "source".into(),
@@ -1348,7 +1376,7 @@ mod tests {
         assert_eq!(attempts, 2);
         verify_window(&image, &scene, &task, &image_path).unwrap();
         verify_window(&label, &scene, &task, &label_path).unwrap();
-        assert_eq!(fs::read_dir(&root).unwrap().count(), 2);
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 4);
         fs::remove_dir_all(root).unwrap();
     }
 

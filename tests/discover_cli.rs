@@ -1953,6 +1953,7 @@ fn extract_preserves_common_image_dtypes_and_source_block_layouts() {
                     &mut Buffer::new((64, 64), vec![value; 64 * 64]),
                 )
                 .unwrap();
+            #[cfg(gdal_has_int64)]
             if T::datatype() == gdal::raster::GdalDataType::UInt64 {
                 source
                     .rasterband(index)
@@ -2002,6 +2003,7 @@ fn extract_preserves_common_image_dtypes_and_source_block_layouts() {
     check::<i16>(-211, false);
     check::<u32>(1_000_211, true);
     check::<f32>(1.25, true);
+    #[cfg(gdal_has_int64)]
     check::<u64>(9_007_199_254_741_113, true);
 }
 

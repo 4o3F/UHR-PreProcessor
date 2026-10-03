@@ -15,6 +15,8 @@
 
 构建需要 Rust 工具链、`pkg-config`、GDAL 和 SQLite 开发库；Ubuntu 可安装 `libgdal-dev gdal-bin libsqlite3-dev`。CI 使用相同系统依赖，SQLite 与 GDAL 共用系统库。
 
+CI 提供依赖目标机器系统 GDAL/SQLite 的 x86_64 release binary，最低支持 Ubuntu 22.04。22.04 与 24.04 分别使用原生系统库构建并打包，包含 SHA-256 和构建信息；随后在新的仅装运行库的环境中执行实际 TIFF/PNG 流水线。不同 GDAL SONAME 不能混用同一个 binary，运行无需 Rust 或开发包。下载与安装见 [binary 分发说明](docs/binary-distribution.md)。
+
 ## 配置检查
 
 CLI 使用 Clap 解析。通过以下命令查看全部子命令、单个子命令的参数或版本；这些操作不读取配置文件：
