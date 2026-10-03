@@ -4,7 +4,7 @@ An offline CLI for converting multispectral GeoTIFF images and aligned RGB PNG l
 
 ## Features
 
-- Exact RGB-to-class mapping, with georeferenced UInt8/UInt16 label caches. Unknown colors are rejected; alpha is ignored.
+- Exact RGB-to-class mapping, including multiple input RGB aliases per canonical class, with georeferenced UInt8/UInt16 label caches. Unknown colors are rejected; alpha is ignored.
 - Deterministic train/validation/test allocation by spatial units and overlapping scene groups, with full-patch footprint and guard-distance checks.
 - Window-based extraction preserving each image's band order, data types, pixel values, and georeferencing. Label coverage and image nodata thresholds filter patches.
 - Parallel extraction with bounded queues and byte-weighted memory admission; SQLite-backed execution state, retries, and checkpoint recovery.
@@ -77,7 +77,25 @@ root = "dataset"
 root = ".work"
 ```
 
-Class IDs must be consecutive from zero; names and RGB colors must be unique. `valid_classes` selects the classes counted toward `min_valid_ratio`. Patch strides must equal patch dimensions, and spatial-unit dimensions must be multiples of patch dimensions.
+Class IDs must be consecutive from zero and names must be unique. Each class's `rgb` is its canonical metadata/display color and an accepted input color. Optional `rgb_aliases` accepts additional exact input colors for that same class ID; it defaults to an empty list. All primary and alias RGB triples must be globally unique, including within a class: repeated aliases, aliases equal to their own primary, and cross-class conflicts are errors. Unknown RGB values still fail, even in transparent pixels; alpha remains ignored.
+
+For example, merge the eight source colors into land `0`, water `1`, and ice `2`:
+
+```toml
+[classes]
+valid_classes = ["water", "ice"]
+mapping = [
+  { id = 0, name = "land", rgb = [0, 0, 0] },
+  { id = 1, name = "water", rgb = [0, 255, 0] },
+  { id = 2, name = "ice", rgb = [0, 255, 255], rgb_aliases = [[0, 0, 255], [255, 255, 255], [255, 0, 255], [255, 255, 0], [255, 0, 0]] },
+]
+```
+
+Here cyan (`shore_ice`) is ice's display color; blue (`other_ice`), white (`snow_covered_ice`), magenta (`stream_ice`), yellow (`ice_in_river`), and red (`ice_outside_river`) all produce class ID `2`. Output labels, histograms, and ratios contain only the three canonical classes, not separate alias classes. `classes.json` retains the normalized input aliases as mapping metadata. [examples/gfice-three-class.toml](examples/gfice-three-class.toml) supplies the full business policy template; replace its generic paths with verified aligned inputs and select an appropriate metric planning CRS if necessary. A successful `check-config` does not verify those inputs' raster alignment or suitability for the requested spatial split.
+
+Alias order is normalized and does not change the policy hash. Adding, removing, editing, or reassigning an alias changes the hash and prevents incompatible cache/plan/output reuse. Omitting aliases or specifying `rgb_aliases = []` preserves the legacy serialization and policy hash.
+
+`valid_classes` selects the canonical classes counted toward `min_valid_ratio`, including all their aliases. Patch strides must equal patch dimensions, and spatial-unit dimensions must be multiples of patch dimensions.
 
 When inputs share a metric projected CRS, it can be used directly for planning. Geographic or mixed-CRS inputs require an appropriate metric `spatial.planning_crs`. Only planning footprints are transformed; source images are not resampled. Pixel-based guards (`unit = "pixels"`) require a shared native metric CRS.
 

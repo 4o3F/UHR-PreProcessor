@@ -46,7 +46,7 @@ fn prepare_labels_inner(config: &LoadedConfig) -> Result<PreparedLabels, String>
     let class_by_rgb: BTreeMap<[u8; 3], u16> = config
         .classes
         .iter()
-        .map(|class| (class.rgb, class.id))
+        .flat_map(|class| class.input_colors().map(move |rgb| (rgb, class.id)))
         .collect();
     let max_id = config.classes.last().ok_or("empty class mapping")?.id;
     let mut result = PreparedLabels {

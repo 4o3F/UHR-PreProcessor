@@ -84,7 +84,17 @@ struct Classes {
 pub struct Class {
     pub id: u16,
     pub name: String,
+    /// Canonical metadata/display color; also accepted in input labels.
     pub rgb: [u8; 3],
+    /// Additional exact input colors mapped to this class, sorted during loading.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rgb_aliases: Vec<[u8; 3]>,
+}
+
+impl Class {
+    pub fn input_colors(&self) -> impl Iterator<Item = [u8; 3]> + '_ {
+        std::iter::once(self.rgb).chain(self.rgb_aliases.iter().copied())
+    }
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -377,6 +387,9 @@ impl LoadedConfig {
             return Err("classes.mapping must not be empty".into());
         }
         raw.classes.mapping.sort_by_key(|class| class.id);
+        for class in &mut raw.classes.mapping {
+            class.rgb_aliases.sort_unstable();
+        }
         let mut names = BTreeMap::new();
         let mut colors = BTreeSet::new();
         for (expected, class) in raw.classes.mapping.iter().enumerate() {
@@ -389,8 +402,10 @@ impl LoadedConfig {
             if names.insert(class.name.as_str(), class.id).is_some() {
                 return Err(format!("duplicate class name: {}", class.name));
             }
-            if !colors.insert(class.rgb) {
-                return Err(format!("duplicate RGB color: {:?}", class.rgb));
+            for rgb in class.input_colors() {
+                if !colors.insert(rgb) {
+                    return Err(format!("duplicate RGB color: {rgb:?}"));
+                }
             }
         }
         if raw.classes.valid_classes.is_empty() {
@@ -856,6 +871,139 @@ root = "out"
         let zero = fixture.parse(&valid().replace("0.25", "0.0")).unwrap();
         let negative_zero = fixture.parse(&valid().replace("0.25", "-0.0")).unwrap();
         assert_eq!(zero.config_hash, negative_zero.config_hash);
+    }
+
+    #[test]
+    fn rgb_aliases_preserve_legacy_serialization_and_policy_hash() {
+        let fixture = Fixture::new();
+        let source = include_str!("../examples/fixture.toml");
+        let original = fixture.parse(source).unwrap();
+        // Captured from the unmodified policy at HEAD 4f083a8.
+        assert_eq!(
+            original.config_hash,
+            "0ddd7021247c6f063462c26469d4b6fb7bcc8823bb6fca282a4e5feef65b8a37"
+        );
+        let empty = fixture
+            .parse(&source.replace("rgb = [255, 0, 0]", "rgb = [255, 0, 0], rgb_aliases = []"))
+            .unwrap();
+        assert_eq!(original.config_hash, empty.config_hash);
+        assert!(
+            original
+                .classes
+                .iter()
+                .all(|class| class.rgb_aliases.is_empty())
+        );
+        assert_eq!(
+            serde_json::to_value(&empty.classes).unwrap(),
+            serde_json::json!([
+                {"id":0,"name":"background","rgb":[0,0,0]},
+                {"id":1,"name":"building","rgb":[255,0,0]}
+            ])
+        );
+    }
+
+    #[test]
+    fn rgb_aliases_normalize_order_and_change_content_identity() {
+        let fixture = Fixture::new();
+        let original = fixture.parse(&valid()).unwrap();
+        let source = valid().replace(
+            "rgb = [255, 0, 0]",
+            "rgb = [255, 0, 0], rgb_aliases = [[255, 255, 0], [0, 0, 255]]",
+        );
+        let aliases = fixture.parse(&source).unwrap();
+        assert_ne!(original.config_hash, aliases.config_hash);
+        assert_eq!(aliases.classes[1].rgb_aliases, [[0, 0, 255], [255, 255, 0]]);
+        let reordered = fixture
+            .parse(&source.replace(
+                "[[255, 255, 0], [0, 0, 255]]",
+                "[[0, 0, 255], [255, 255, 0]]",
+            ))
+            .unwrap();
+        assert_eq!(aliases.config_hash, reordered.config_hash);
+        assert_eq!(
+            serde_json::to_vec(&aliases.classes).unwrap(),
+            serde_json::to_vec(&reordered.classes).unwrap()
+        );
+        for edited in [
+            source.replace("[255, 255, 0], ", ""),
+            source.replace("[255, 255, 0]", "[255, 254, 0]"),
+            source.replace("[255, 255, 0]", "[255, 255, 0], [0, 255, 0]"),
+        ] {
+            assert_ne!(
+                aliases.config_hash,
+                fixture.parse(&edited).unwrap().config_hash
+            );
+        }
+        let moved = source.replace("[255, 255, 0], ", "").replace(
+            "rgb = [0, 0, 0]",
+            "rgb = [0, 0, 0], rgb_aliases = [[255, 255, 0]]",
+        );
+        assert_ne!(
+            aliases.config_hash,
+            fixture.parse(&moved).unwrap().config_hash
+        );
+    }
+
+    #[test]
+    fn rgb_aliases_reject_duplicates_conflicts_and_malformed_triples() {
+        let fixture = Fixture::new();
+        for aliases in [
+            "[[255, 0, 0]]",              // Own primary.
+            "[[0, 0, 0]]",                // Other primary.
+            "[[0, 0, 255], [0, 0, 255]]", // Repeated alias.
+        ] {
+            let source = valid().replace(
+                "rgb = [255, 0, 0]",
+                &format!("rgb = [255, 0, 0], rgb_aliases = {aliases}"),
+            );
+            assert!(
+                fixture
+                    .parse(&source)
+                    .unwrap_err()
+                    .contains("duplicate RGB color")
+            );
+        }
+        let cross_class = valid()
+            .replace(
+                "rgb = [0, 0, 0]",
+                "rgb = [0, 0, 0], rgb_aliases = [[0, 0, 255]]",
+            )
+            .replace(
+                "rgb = [255, 0, 0]",
+                "rgb = [255, 0, 0], rgb_aliases = [[0, 0, 255]]",
+            );
+        assert!(
+            fixture
+                .parse(&cross_class)
+                .unwrap_err()
+                .contains("duplicate RGB color")
+        );
+        // Also reject a later primary that conflicts with an earlier alias.
+        let later_primary = valid().replace(
+            "rgb = [0, 0, 0]",
+            "rgb = [0, 0, 0], rgb_aliases = [[255, 0, 0]]",
+        );
+        assert!(
+            fixture
+                .parse(&later_primary)
+                .unwrap_err()
+                .contains("duplicate RGB color")
+        );
+        for aliases in [
+            "[[256, 0, 0]]",
+            "[[-1, 0, 0]]",
+            "[[0, 0]]",
+            "[[0, 0, 0, 0]]",
+        ] {
+            assert!(
+                fixture
+                    .parse(&valid().replace(
+                        "rgb = [255, 0, 0]",
+                        &format!("rgb = [255, 0, 0], rgb_aliases = {aliases}")
+                    ))
+                    .is_err()
+            );
+        }
     }
 
     #[test]

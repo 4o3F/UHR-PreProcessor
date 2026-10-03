@@ -10,6 +10,9 @@ use serde_json::Value;
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
+#[path = "discover_cli/rgb_aliases.rs"]
+mod rgb_aliases;
+
 #[cfg(unix)]
 #[path = "discover_cli/recovery_matrix.rs"]
 mod recovery_matrix;
@@ -1384,13 +1387,15 @@ fn prepare_labels_uses_uint16_for_class_256() {
             "{{ id = {id}, name = \"class_{id}\", rgb = [{id}, 0, 0] }},\n"
         ));
     }
-    mapping.push_str("{ id = 256, name = \"target\", rgb = [0, 1, 0] }]\n");
+    mapping
+        .push_str("{ id = 256, name = \"target\", rgb = [0, 1, 0], rgb_aliases = [[0, 2, 0]] }]\n");
     let start = original.find("mapping = ").unwrap();
     let end = original[start..].find("\n[patch]").unwrap() + start;
     let replacement = format!("{}{}{}", &original[..start], mapping, &original[end..]);
     fs::write(&config_path, replacement).unwrap();
     let mut pixels = vec![0; 16 * 16 * 3];
     pixels[0..3].copy_from_slice(&[0, 1, 0]);
+    pixels[3..6].copy_from_slice(&[0, 2, 0]);
     fixture.write_label(&pixels);
     let result = fixture.run("prepare-labels");
     assert!(
@@ -1408,8 +1413,8 @@ fn prepare_labels_uses_uint16_for_class_256() {
         .unwrap()
         .read_as::<u16>((0, 0), (16, 16), (16, 16), None)
         .unwrap();
-    assert_eq!(values.data()[0], 256);
-    assert!(values.data()[1..].iter().all(|value| *value == 0));
+    assert_eq!(&values.data()[0..2], &[256, 256]);
+    assert!(values.data()[2..].iter().all(|value| *value == 0));
 }
 
 #[test]

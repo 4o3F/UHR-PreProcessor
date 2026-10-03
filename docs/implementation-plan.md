@@ -438,3 +438,13 @@ GDAL 的 [PNG 驱动文档](https://gdal.org/en/stable/drivers/raster/png.html)�
 - `build.rs` 根据 gdal-sys 报告的系统版本启用 Int8/Int64/UInt64 API，修复 GDAL 3.4 编译；提取和 Validator 保留旧库支持的原始 dtype/值与严格元数据检查。重试测试改用实际 TIFF 来源，避免旧 MEM 默认 scale/offset 表示差异干扰半对文件清理测试。
 - 实际验证：22.04 与本地 24.04 各 97 项全目标回归、Clippy、release 与混合波段流水线通过；22.04 产物最高要求 GLIBC_2.35，24.04 为 GLIBC_2.38。22.04 tar.gz 在另一套无 Rust/开发库环境中 SHA-256/帮助/版本及 170 patch 的 dry-run/提取/Validator/恢复通过。fmt/diff/Python/YAML/Bash/actionlint 通过，Rust 禁止输出宏无匹配。详见 [binary 分发与验收记录](binary-distribution.md)。
 - 限制/TODO：GitHub 远端 workflow 及 24.04 干净运行容器的实际验收待 CI。只覆盖 x86_64 和对应原生 GDAL ABI，真实数据压力及此前阶段出口仍保留 TODO，不宣称 Phase 3/第一版完成。
+
+### 2026-10-03：P1.1/P1.3 精确 RGB 多对一映射扩展
+
+- 按已说明的单 seam 计划实施，不启动 Phase 4。保留每类 `rgb` 作为 metadata/display 与输入主色，新增可选 `rgb_aliases`，默认为空且为空时不序列化。每类 alias 排序后参与内容哈希，顺序等价配置保持同一身份；新增/删除/编辑/跨类重分配 alias 均改变身份。ID/name 原契约不变，主色及所有 alias 全局唯一，重复/冲突直接失败。
+- 仅扩展 Label cache 的 RGB 查表构造；普通 RGB/RGBA 和 Adam7 按行/pass-window 解码不变，alpha 继续忽略，未知 RGB 精确报错，无整图 buffer。既有配置哈希校验贯穿 cache/scan/plan/Manifest/Validator/恢复，`classes.json` 保存规范排序后的 alias，histogram/valid ratio 只计 canonical class。Image 像素、split、日志/SDK 和依赖没有改变。
+- 新增 `examples/gfice-three-class.toml`：land 黑=0，water 绿=1，ice 青主色与蓝/白/品红/黄/红 alias=2；valid classes water+ice、0.25/0.1 阈值、512 patch、4096 unit、512 m guard、80/10/10 seed7、augmentation none。路径是待替换的通用目录，不声称已验证真实输入、配准或业务 split 可行性。
+- 实际验证：3 个新增配置测试与 3 个新增集成测试通过；覆盖旧序列化/哈希、所有重复冲突、alias 顺序与修改身份、8 色在普通及 Adam7 RGB/RGBA 下的相同 0/1/2 像素、透明未知色失败、cache/plan 安全复用与失效、canonical `[48,2,14]` histogram 和 0.25 阈值等号、dry-run/run/独立 Validator、classes metadata/Parquet/交付逐像素对照。原 UInt16 测试增加主色和 alias 均映射 ID256。
+- `cargo fmt --all -- --check`、`cargo clippy --all-targets --locked --offline -- -D warnings`、`cargo test --all-targets --locked --offline` 均通过；全目标 103 项（43 library、3 Clap、52 CLI/GDAL、3 OTLP、2 examples），本轮 OTLP 未受 loopback 限制。release CLI/examples 构建、两个示例 check-config、diff 检查通过，旧示例 hash 保持 `0ddd7021247c6f063462c26469d4b6fb7bcc8823bb6fca282a4e5feef65b8a37`。详细命令、临时日志与验收证据见 [RGB alias 验证记录](p1-rgb-aliases-validation.md)。没有暂存、提交、推送、SSH 或远端部署操作。
+- 主 agent 后续复核：代码和下游消费者检查、6 个新测试、fmt/diff 通过；在既有 Ubuntu 22.04 bubblewrap 环境（GDAL 3.4.1）重跑 103 项、Clippy、release/ELF 与 170-patch 混合波段 runtime smoke 全部通过，产物最高要求 glibc 2.35。只读服务器检查确认 x86_64/glibc 2.35/GDAL 3.4.1、测试目标目录不存在，未写服务器或部署；未额外启动 reviewer。用户随后授权提交/推送并使用 GitHub Actions 构建，远端 CI 结果须单独核对。
+- 限制/TODO 与下一步：本次仅完成合成正确性与本地 ABI 验证；真实 8 色数据兼容性/配准/CRS、512 m guard 下空间 split 和生产规模 RSS/吞吐仍 TODO。此前 Phase 2/3 真实数据出口与 Phase 4/第一版 DoD 保留 TODO，不宣称阶段完成。下一步推送后检查 GitHub Actions 的 22.04 artifact 和 runtime gate；服务器上传及正式提取仍待审核，真实业务执行须使用已核实的输入路径及适用米制规划 CRS。
