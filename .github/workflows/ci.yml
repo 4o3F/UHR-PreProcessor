@@ -51,7 +51,7 @@ jobs:
           cp docs/binary-distribution.md "dist/$package/README.md"
           {
             rustc --version
-            git rev-parse HEAD
+            printf '%s\n' "$GITHUB_SHA"
             gdal-config --version
             dpkg-query -W libc6 libgdal-dev libsqlite3-0
             readelf -d target/release/uhr-preprocessor

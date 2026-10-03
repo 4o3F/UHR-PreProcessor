@@ -49,4 +49,6 @@ build.rs 使用 gdal-sys 报告的系统库版本进行 API 编译条件选择�
 
 22.04 本地验证使用官方 Ubuntu Base rootfs 与 bubblewrap，未借用宿主 GDAL/SQLite；运行验证环境未挂载 Rust 工具链。使用 rustc 1.98.1，基于 `6b29534` 加本次未提交改动。旧 GDAL 的 MEM 与 GTiff 默认 scale/offset 表示差异通过改用真实 TIFF 重试测试输入解决，生产元数据校验没有放宽。
 
-TODO：提交后核对 GitHub 两套构建/上传/下载/运行 job 的实际结果；24.04 的全新、仅装运行库容器尚未在本地执行，交由 workflow 验收。本轮使用合成数据，不替代真实大图压力或业务验收，也不扩展到其他 CPU 架构或任意自定义 GDAL ABI。
+远端首轮 [CI 37088483430](https://github.com/4o3F/UHR-PreProcessor/actions/runs/37088483430) 已通过两套编译、全目标测试和 ELF ABI 检查，但打包时 `git rev-parse HEAD` 因容器仓库所有权被 Git 拒绝，尚未上传 artifact。构建来源改为 Actions 提供的 `GITHUB_SHA`，避免打包步骤依赖仓库所有权配置。
+
+TODO：修复后核对 GitHub 两套打包/上传/下载/运行 job 的实际结果；24.04 的全新、仅装运行库容器尚未在本地执行，交由 workflow 验收。本轮使用合成数据，不替代真实大图压力或业务验收，也不扩展到其他 CPU 架构或任意自定义 GDAL ABI。
