@@ -167,6 +167,8 @@ Performance and retry settings do not change the content-policy hash. Change `wo
 
 For a new extraction, `output.root` must not exist. After an interrupted process, rerun `extract` or `run` with the same configuration and sources. Registered checkpoints are verified: valid patch pairs are reused, and missing or corrupt pairs are regenerated. Source/plan conflicts and unregistered existing outputs are rejected. Preserve the work directory and adjacent recovery files; do not manually repurpose them.
 
+**JSON float precision compatibility:** JSON parsing now preserves serialized `f64` bits for strict ratio and geometry validation. Earlier builds could round a correct candidate ratio by one ULP when loading it into a frozen plan (for example, `242461 / 262144` became `0.9249153137207032` instead of `0.9249153137207031`). The parser fix does not repair digits already written in old plans, manifests, or statistics, and Validator equality remains strict. For a run affected by this error, preserve its work directory, registered output/checkpoint, and evidence unchanged; use separate, fresh `work.root` and `output.root` paths to rescan, replan, extract, and validate with the fixed build. Do not edit hashes, plans, ratios, or statistics to make an old dataset pass, or point recovery at a new plan and old output. Configuration/source hash formats are unchanged, so unchanged hashes alone do not establish that an older plan is numerically correct. See the [precision-fix validation and compatibility record](docs/json-float-roundtrip-validation.md).
+
 ## Logging and Telemetry
 
 Command results and logs use `tracing` on stderr (INFO by default). Adjust verbosity with `RUST_LOG`; log filtering does not affect dataset contents.

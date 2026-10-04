@@ -19,7 +19,8 @@ png = "0.17.16"
 rstar = "0.12.2"
 rusqlite = { version = "0.40.2", default-features = false }
 serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.151"
+# Persisted ratios and geometry must roundtrip exactly for strict validation.
+serde_json = { version = "1.0.151", features = ["float_roundtrip"] }
 sha2 = "0.10.9"
 toml = "0.9.12"
 tracing = "0.1.44"

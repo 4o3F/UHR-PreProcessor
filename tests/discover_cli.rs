@@ -13,6 +13,9 @@ static NEXT: AtomicU64 = AtomicU64::new(0);
 #[path = "discover_cli/rgb_aliases.rs"]
 mod rgb_aliases;
 
+#[path = "discover_cli/float_roundtrip.rs"]
+mod float_roundtrip;
+
 #[cfg(unix)]
 #[path = "discover_cli/recovery_matrix.rs"]
 mod recovery_matrix;
