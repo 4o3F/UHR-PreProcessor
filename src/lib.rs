@@ -13,4 +13,5 @@ mod retry;
 mod scheduler;
 pub mod split_plan;
 pub mod state_store;
+mod training_stats;
 pub mod validator;

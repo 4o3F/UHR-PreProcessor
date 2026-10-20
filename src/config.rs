@@ -30,6 +30,15 @@ struct RawConfig {
     performance: Performance,
     #[serde(default)]
     execution: Execution,
+    #[serde(default)]
+    training_statistics: TrainingStatistics,
+}
+
+#[derive(Debug, Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct TrainingStatistics {
+    /// Explicit assertion that all scenes share this ordered channel layout.
+    band_names: Option<Vec<String>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -275,6 +284,7 @@ impl Default for Performance {
 
 #[derive(Debug)]
 pub struct LoadedConfig {
+    pub training_band_names: Option<Vec<String>>,
     pub fingerprint_mode: FingerprintMode,
     pub max_retries: u32,
     pub retry_delay_ms: u64,
@@ -340,6 +350,8 @@ struct ContentPolicy<'a> {
     split: &'a Split,
     image_filter: &'a ImageFilter,
     augmentation: &'a Augmentation,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    training_statistics: Option<&'a TrainingStatistics>,
 }
 
 impl LoadedConfig {
@@ -357,6 +369,16 @@ impl LoadedConfig {
     }
 
     fn from_raw(mut raw: RawConfig, base: &Path) -> Result<Self, String> {
+        if let Some(names) = &raw.training_statistics.band_names {
+            let mut unique = BTreeSet::new();
+            if names.is_empty()
+                || names.iter().any(|name| {
+                    name.trim().is_empty() || name != name.trim() || !unique.insert(name)
+                })
+            {
+                return Err("training_statistics.band_names must be nonempty, unique, unpadded channel names".into());
+            }
+        }
         if !(1..=256).contains(&raw.performance.workers) {
             return Err("performance.workers must be in [1, 256]".into());
         }
@@ -523,10 +545,16 @@ impl LoadedConfig {
             split: &raw.split,
             image_filter: &raw.image_filter,
             augmentation: &raw.augmentation,
+            training_statistics: raw
+                .training_statistics
+                .band_names
+                .as_ref()
+                .map(|_| &raw.training_statistics),
         };
         let bytes = serde_json::to_vec(&policy).map_err(|e| format!("serialize policy: {e}"))?;
         let config_hash = format!("{:x}", Sha256::digest(bytes));
         Ok(Self {
+            training_band_names: raw.training_statistics.band_names,
             fingerprint_mode: raw.input.fingerprint_mode,
             workers: raw.performance.workers,
             memory_budget_bytes,
@@ -834,6 +862,35 @@ root = "out"
                 .unwrap();
             assert_eq!(default.source_fingerprint(&image, &label).unwrap(), fast);
             assert_ne!(strict.source_fingerprint(&image, &label).unwrap(), before);
+        }
+    }
+
+    #[test]
+    fn training_band_layout_is_explicit_validated_and_part_of_policy() {
+        let fixture = Fixture::new();
+        let original = fixture.parse(&valid()).unwrap();
+        let empty = fixture
+            .parse(&format!("{}\n[training_statistics]\n", valid()))
+            .unwrap();
+        assert_eq!(original.config_hash, empty.config_hash);
+        assert!(original.training_band_names.is_none());
+        let named = fixture
+            .parse(&format!(
+                "{}\n[training_statistics]\nband_names=[\"red\",\"nir\"]\n",
+                valid()
+            ))
+            .unwrap();
+        assert_ne!(original.config_hash, named.config_hash);
+        assert_eq!(named.training_band_names.unwrap(), ["red", "nir"]);
+        for names in ["[]", "[\"red\",\"red\"]", "[\"\"]", "[\" red\"]"] {
+            assert!(
+                fixture
+                    .parse(&format!(
+                        "{}\n[training_statistics]\nband_names={names}\n",
+                        valid()
+                    ))
+                    .is_err()
+            );
         }
     }
 

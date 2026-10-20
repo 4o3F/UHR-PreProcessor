@@ -8,7 +8,7 @@ use std::{
 };
 
 use gdal::{
-    Dataset, DriverManager,
+    Dataset, DriverManager, Metadata,
     raster::{Buffer, GdalDataType, GdalType, RasterCreationOptions},
     spatial_ref::SpatialRef,
 };
@@ -24,6 +24,7 @@ use crate::{
     retry::PatchError,
     split_plan::{ExtractionTask, PlanSummary, RejectionRecord, Split},
     state_store::TaskLedger,
+    training_stats::{PatchAccumulator, PatchStatistics, Sample, TrainingStatistics},
 };
 
 #[derive(Debug, Serialize)]
@@ -283,6 +284,7 @@ fn extract_into(
     }
     let file = fs::File::open(plan_path).map_err(|e| format!("open plan: {e}"))?;
     let mut seen = 0u64;
+    let mut training_statistics = TrainingStatistics::new(config);
     tracing::info!(workers = config.workers, "extraction worker pool started");
     crate::scheduler::execute(
         BufReader::new(file),
@@ -307,7 +309,19 @@ fn extract_into(
         },
         |results| results.len(),
         |results| {
-            for PatchResult { task, row, ratio } in results {
+            for PatchResult {
+                task,
+                row,
+                ratio,
+                training,
+            } in results
+            {
+                if let Some(training) = training {
+                    let scene = scene_lookup
+                        .get(task.scene_id.as_str())
+                        .ok_or("unknown training statistics scene")?;
+                    training_statistics.merge(scene, &training)?;
+                }
                 seen += 1;
                 if row.status == "REJECTED" {
                     summary.rejected_nodata_count += 1;
@@ -381,6 +395,10 @@ fn extract_into(
         .entry("REJECTED_IMAGE_NODATA".into())
         .or_default() += summary.rejected_nodata_count;
     write_json(
+        &metadata.join("training_stats.json"),
+        &training_statistics.report(config, &plan.plan_sha256, scenes),
+    )?;
+    write_json(
         &metadata.join("dataset.json"),
         &serde_json::json!({
             "schema_version": 1,
@@ -425,6 +443,8 @@ fn extract_into(
             "per_split": {"train": split_stats[0], "val": split_stats[1], "test": split_stats[2]},
             "rejection_reasons": rejection_reasons,
             "ratio_distribution_bins": "[0.0,0.1),...,[0.8,0.9),[0.9,1.0]",
+            "training_statistics": {"path":"metadata/training_stats.json","scope":"completed_train_base_patches",
+                "global_available":config.training_band_names.is_some()},
         }),
     )?;
     write_json(
@@ -472,6 +492,7 @@ struct PatchResult {
     task: ExtractionTask,
     row: ManifestRow,
     ratio: f64,
+    training: Option<PatchStatistics>,
 }
 
 fn process_chunk(
@@ -497,7 +518,7 @@ fn process_chunk(
                 .ok_or_else(|| format!("plan references unknown scene: {scene_id}"))?;
             let mut results = Vec::with_capacity(tasks.len());
             for task in tasks {
-                let row = crate::logging::context(
+                let (row, training) = crate::logging::context(
                     tracing::error_span!("patch", patch_id = %task.patch_id),
                     "EXTRACTION_PATCH_FAILED",
                     || {
@@ -540,7 +561,19 @@ fn process_chunk(
                                     }
                                     let image = worker.image.as_ref().expect("worker image opened");
                                     let label = worker.label.as_ref().expect("worker label opened");
-                                    let ratio = image_nodata_ratio(image, &task)?;
+                                    let validity = image_validity(image, &task)?;
+                                    let ratio = validity.ratio;
+                                    let mut statistics = if task.split == Split::Train
+                                        && ratio <= config.max_nodata_ratio
+                                    {
+                                        Some(PatchAccumulator::new(
+                                            validity.statistics_invalid,
+                                            image.raster_count(),
+                                            config.classes.len(),
+                                        ))
+                                    } else {
+                                        None
+                                    };
                                     let mut row = ManifestRow::from_task(
                                         &task,
                                         scene,
@@ -567,11 +600,15 @@ fn process_chunk(
                                                 &task,
                                                 &image_path,
                                                 &label_path,
+                                                statistics.as_mut(),
                                             )?;
                                         if reused {
                                             crate::logging::patch_reused();
                                             tracing::debug!("verified existing patch pair reused");
                                         } else {
+                                            if let Some(statistics) = &mut statistics {
+                                                statistics.reset();
+                                            }
                                             write_patch_pair(
                                                 image,
                                                 label,
@@ -579,6 +616,7 @@ fn process_chunk(
                                                 &task,
                                                 &image_path,
                                                 &label_path,
+                                                statistics.as_mut(),
                                             )?;
                                         }
                                         row.image_path = Some(task.output_image_path.clone());
@@ -586,7 +624,7 @@ fn process_chunk(
                                     }
                                     tracing::debug!(status = %row.status, "patch processed");
                                     let skipped = row.status == "REJECTED";
-                                    Ok((row, skipped))
+                                    Ok(((row, statistics.map(|s| s.statistics)), skipped))
                                 })();
                                 if result.is_err() {
                                     // A failed GDAL read may leave failed blocks in
@@ -609,7 +647,12 @@ fn process_chunk(
                         "COMPLETED"
                     },
                 );
-                results.push(PatchResult { task, row, ratio });
+                results.push(PatchResult {
+                    task,
+                    row,
+                    ratio,
+                    training,
+                });
             }
             Ok(results)
         },
@@ -651,9 +694,15 @@ fn validate_task(
     Ok(())
 }
 
-fn image_nodata_ratio(source: &Dataset, task: &ExtractionTask) -> Result<f64, String> {
+struct ImageValidity {
+    ratio: f64,
+    statistics_invalid: Vec<bool>,
+}
+
+fn image_validity(source: &Dataset, task: &ExtractionTask) -> Result<ImageValidity, String> {
     let pixel_count = (task.width as usize) * (task.height as usize);
     let mut invalid = vec![false; pixel_count];
+    let mut nonfinite = vec![false; pixel_count];
     for index in 1..=source.raster_count() {
         let band = source
             .rasterband(index)
@@ -720,14 +769,24 @@ fn image_nodata_ratio(source: &Dataset, task: &ExtractionTask) -> Result<f64, St
                     .map_err(|e| {
                         crate::logging::gdal_read_error(format!("read image nodata window: {e}"))
                     })?;
-                for (dst, value) in invalid.iter_mut().zip(values.data()) {
+                for ((dst, nonfinite), value) in
+                    invalid.iter_mut().zip(&mut nonfinite).zip(values.data())
+                {
                     *dst |= value.is_nan() || nodata.is_some_and(|nd| *value == nd);
+                    *nonfinite |= !value.is_finite();
                 }
             }
             _ => {}
         }
     }
-    Ok(invalid.iter().filter(|value| **value).count() as f64 / pixel_count as f64)
+    let ratio = invalid.iter().filter(|value| **value).count() as f64 / pixel_count as f64;
+    for (invalid, nonfinite) in invalid.iter_mut().zip(nonfinite) {
+        *invalid |= nonfinite;
+    }
+    Ok(ImageValidity {
+        ratio,
+        statistics_invalid: invalid,
+    })
 }
 
 fn write_patch_pair(
@@ -737,6 +796,7 @@ fn write_patch_pair(
     task: &ExtractionTask,
     image_path: &Path,
     label_path: &Path,
+    mut statistics: Option<&mut PatchAccumulator>,
 ) -> Result<(), PatchError> {
     let image_temp = temporary_patch_path(image_path)?;
     let label_temp = temporary_patch_path(label_path)?;
@@ -745,8 +805,15 @@ fn write_patch_pair(
         write_window(label, scene, task, &label_temp)?;
         ensure_self_contained(&image_temp).map_err(PatchError::fatal)?;
         ensure_self_contained(&label_temp).map_err(PatchError::fatal)?;
-        verify_window(source, scene, task, &image_temp)?;
-        verify_window(label, scene, task, &label_temp)?;
+        verify_window(
+            source,
+            scene,
+            task,
+            &image_temp,
+            statistics.as_deref_mut(),
+            false,
+        )?;
+        verify_window(label, scene, task, &label_temp, statistics, true)?;
         fs::rename(&image_temp, image_path).map_err(|e| format!("publish image patch: {e}"))?;
         fs::rename(&label_temp, label_path).map_err(|e| format!("publish label patch: {e}"))?;
         for path in [image_path, label_path] {
@@ -780,14 +847,24 @@ fn reuse_patch_pair(
     task: &ExtractionTask,
     image_path: &Path,
     label_path: &Path,
+    mut statistics: Option<&mut PatchAccumulator>,
 ) -> Result<bool, String> {
     let exists = image_path.exists() || label_path.exists();
     let valid = if image_path.is_file() && label_path.is_file() {
         (|| {
             ensure_self_contained(image_path)?;
             ensure_self_contained(label_path)?;
-            verify_window(source, scene, task, image_path).map_err(|e| e.to_string())?;
-            verify_window(label, scene, task, label_path).map_err(|e| e.to_string())
+            verify_window(
+                source,
+                scene,
+                task,
+                image_path,
+                statistics.as_deref_mut(),
+                false,
+            )
+            .map_err(|e| e.to_string())?;
+            verify_window(label, scene, task, label_path, statistics, true)
+                .map_err(|e| e.to_string())
         })()
     } else {
         Err("incomplete patch pair".into())
@@ -935,6 +1012,13 @@ fn write_typed<T: GdalType + Copy>(
             &SpatialRef::from_wkt(&scene.crs_wkt).map_err(|e| format!("parse patch CRS: {e}"))?,
         )
         .map_err(|e| format!("set patch CRS: {e}"))?;
+    // GDAL derives dataset-wide tuple masks from this metadata. Preserve it
+    // rather than losing the mask when no individual band has a nodata value.
+    if let Some(tuple) = source.metadata_item("NODATA_VALUES", "") {
+        output
+            .set_metadata_item("NODATA_VALUES", &tuple, "")
+            .map_err(|e| format!("set patch nodata tuple: {e}"))?;
+    }
     for index in 1..=source.raster_count() {
         let input_band = source
             .rasterband(index)
@@ -1080,6 +1164,8 @@ fn verify_window(
     scene: &SceneMetadata,
     task: &ExtractionTask,
     path: &Path,
+    mut statistics: Option<&mut PatchAccumulator>,
+    label: bool,
 ) -> Result<(), PatchError> {
     let output =
         Dataset::open(path).map_err(|e| format!("reopen patch {}: {e}", path.display()))?;
@@ -1088,6 +1174,7 @@ fn verify_window(
     transform[3] += f64::from(task.pixel_x) * transform[4] + f64::from(task.pixel_y) * transform[5];
     if output.raster_size() != (task.width as usize, task.height as usize)
         || output.raster_count() != source.raster_count()
+        || output.metadata_item("NODATA_VALUES", "") != source.metadata_item("NODATA_VALUES", "")
         || output.geo_transform().ok() != Some(transform)
         || output.spatial_ref().ok().and_then(|crs| crs.to_wkt().ok())
             != Some(scene.crs_wkt.clone())
@@ -1123,19 +1210,89 @@ fn verify_window(
             )));
         }
         let equal = match input.band_type() {
-            GdalDataType::UInt8 => verify_typed::<u8>(&input, &actual, task)?,
+            GdalDataType::UInt8 => verify_typed::<u8>(
+                &input,
+                &actual,
+                task,
+                statistics.as_deref_mut(),
+                index,
+                label,
+            )?,
             #[cfg(gdal_has_int8)]
-            GdalDataType::Int8 => verify_typed::<i8>(&input, &actual, task)?,
-            GdalDataType::UInt16 => verify_typed::<u16>(&input, &actual, task)?,
-            GdalDataType::Int16 => verify_typed::<i16>(&input, &actual, task)?,
-            GdalDataType::UInt32 => verify_typed::<u32>(&input, &actual, task)?,
-            GdalDataType::Int32 => verify_typed::<i32>(&input, &actual, task)?,
+            GdalDataType::Int8 => verify_typed::<i8>(
+                &input,
+                &actual,
+                task,
+                statistics.as_deref_mut(),
+                index,
+                label,
+            )?,
+            GdalDataType::UInt16 => verify_typed::<u16>(
+                &input,
+                &actual,
+                task,
+                statistics.as_deref_mut(),
+                index,
+                label,
+            )?,
+            GdalDataType::Int16 => verify_typed::<i16>(
+                &input,
+                &actual,
+                task,
+                statistics.as_deref_mut(),
+                index,
+                label,
+            )?,
+            GdalDataType::UInt32 => verify_typed::<u32>(
+                &input,
+                &actual,
+                task,
+                statistics.as_deref_mut(),
+                index,
+                label,
+            )?,
+            GdalDataType::Int32 => verify_typed::<i32>(
+                &input,
+                &actual,
+                task,
+                statistics.as_deref_mut(),
+                index,
+                label,
+            )?,
             #[cfg(gdal_has_int64)]
-            GdalDataType::UInt64 => verify_typed::<u64>(&input, &actual, task)?,
+            GdalDataType::UInt64 => verify_typed::<u64>(
+                &input,
+                &actual,
+                task,
+                statistics.as_deref_mut(),
+                index,
+                label,
+            )?,
             #[cfg(gdal_has_int64)]
-            GdalDataType::Int64 => verify_typed::<i64>(&input, &actual, task)?,
-            GdalDataType::Float32 => verify_typed::<f32>(&input, &actual, task)?,
-            GdalDataType::Float64 => verify_typed::<f64>(&input, &actual, task)?,
+            GdalDataType::Int64 => verify_typed::<i64>(
+                &input,
+                &actual,
+                task,
+                statistics.as_deref_mut(),
+                index,
+                label,
+            )?,
+            GdalDataType::Float32 => verify_typed::<f32>(
+                &input,
+                &actual,
+                task,
+                statistics.as_deref_mut(),
+                index,
+                label,
+            )?,
+            GdalDataType::Float64 => verify_typed::<f64>(
+                &input,
+                &actual,
+                task,
+                statistics.as_deref_mut(),
+                index,
+                label,
+            )?,
             other => {
                 return Err(PatchError::fatal(format!(
                     "unsupported source dtype: {other}"
@@ -1190,7 +1347,7 @@ fn verify_window(
     Ok(())
 }
 
-trait PixelEqual: GdalType + Copy {
+trait PixelEqual: GdalType + Sample {
     fn same(self, other: Self) -> bool;
 }
 
@@ -1220,7 +1377,10 @@ fn verify_typed<T: PixelEqual>(
     input: &gdal::raster::RasterBand<'_>,
     actual: &gdal::raster::RasterBand<'_>,
     task: &ExtractionTask,
-) -> Result<bool, String> {
+    statistics: Option<&mut PatchAccumulator>,
+    index: usize,
+    label: bool,
+) -> Result<bool, PatchError> {
     let size = (task.width as usize, task.height as usize);
     let expected = input
         .read_as::<T>(
@@ -1235,6 +1395,11 @@ fn verify_typed<T: PixelEqual>(
         .read_as::<T>((0, 0), size, size, None)
         .inspect(crate::logging::raster_read)
         .map_err(|e| crate::logging::gdal_read_error(format!("verify output pixels: {e}")))?;
+    if let Some(statistics) = statistics {
+        statistics
+            .observe(index, got.data(), label)
+            .map_err(PatchError::fatal)?;
+    }
     Ok(expected
         .data()
         .iter()
@@ -1363,7 +1528,15 @@ mod tests {
         let mut attempts = 0;
         crate::retry::patch(2, 0, &task.patch_id, None, |_| {
             attempts += 1;
-            let result = write_patch_pair(&image, &label, &scene, &task, &image_path, &label_path);
+            let result = write_patch_pair(
+                &image,
+                &label,
+                &scene,
+                &task,
+                &image_path,
+                &label_path,
+                None,
+            );
             if result.is_err() {
                 assert!(!image_path.exists());
                 assert!(!temporary_patch_path(&image_path).unwrap().exists());
@@ -1374,8 +1547,8 @@ mod tests {
         })
         .unwrap();
         assert_eq!(attempts, 2);
-        verify_window(&image, &scene, &task, &image_path).unwrap();
-        verify_window(&label, &scene, &task, &label_path).unwrap();
+        verify_window(&image, &scene, &task, &image_path, None, false).unwrap();
+        verify_window(&label, &scene, &task, &label_path, None, true).unwrap();
         assert_eq!(fs::read_dir(&root).unwrap().count(), 4);
         fs::remove_dir_all(root).unwrap();
     }
@@ -1415,7 +1588,7 @@ mod tests {
                 );
             }
             assert_eq!(
-                image_nodata_ratio(&source, &task).unwrap(),
+                image_validity(&source, &task).unwrap().ratio,
                 if tuple_mask { 0.25 } else { 0.5 }
             );
         }

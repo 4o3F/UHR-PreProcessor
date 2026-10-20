@@ -9,6 +9,7 @@ An offline CLI for converting multispectral GeoTIFF images and aligned RGB PNG l
 - Window-based extraction preserving each image's band order, data types, pixel values, and georeferencing. Label coverage and image nodata thresholds filter patches.
 - Parallel extraction with bounded queues and byte-weighted memory admission; SQLite-backed execution state, retries, and checkpoint recovery.
 - Dry-run estimates, Parquet manifests, JSON metadata, and independent validation against source pixels and cross-split spatial isolation.
+- Pixel-weighted per-band training mean/std/min/max and masked class frequencies, with deterministic parallel/recovery aggregation.
 
 Current support is limited to non-overlapping patch grids with partial edges discarded and `augmentation.mode = "none"`. Split ratios are targets, not guaranteed patch proportions. Extraction fails if any required split has no usable patches after spatial guarding. Spatial validation currently supports at most 250,000 delivered patches.
 
@@ -142,9 +143,28 @@ Under `output.root`:
 
 - `train/`, `val/`, `test/`: paired GeoTIFF patches in `images/` and `labels/` subdirectories.
 - `metadata/manifest.parquet`: patch identity, source, split, geometry, class histogram, status, and output paths. Image-nodata rejections have no output paths.
-- Other files in `metadata/`: `dataset.json` (dataset definition), `classes.json` (class mapping), `split.json` (split policy), `stats.json` (statistics), and `run.json` (run provenance).
+- Other files in `metadata/`: `dataset.json` (dataset definition), `classes.json` (class mapping), `split.json` (split policy), `stats.json` (statistics), `training_stats.json` (training normalization statistics), and `run.json` (run provenance).
 
 Use `metadata/stats.json` for machine-readable statistics. `run.json` contains provenance, not runtime metrics. The work directory retains caches, candidates, frozen plans, and `state.sqlite`.
+
+## Training Normalization Statistics
+
+Generation always writes `metadata/training_stats.json`. It fits per-band mean, population standard deviation (`ddof = 0`), min/max, valid/excluded pixel counts, and class frequencies using only completed Train base patches. Val/Test, rejected patches, and synthetic samples do not contribute. All label classes, including background, contribute at valid image pixels; `valid_classes` does not restrict normalization pixels.
+
+Statistics use stored raw values, without dividing by 255/65535 or applying GDAL scale/offset. A pixel is excluded from every band and the training class histogram if any image band has nodata, an invalid mask, NaN, or infinity. Zero is valid unless declared nodata or masked. Constant bands retain `std = 0` and `normalization_available = false`; empty populations have null mean/std/min/max, not invented defaults. Accumulation uses `f64`; Int64/UInt64 values outside ±2^53 can lose integer precision in statistics, but delivered pixels remain unchanged.
+
+By default, statistics appear under `per_scene`; `global_train` is null because channel meanings cannot be inferred from band count. To also fit a dataset-wide training normalization, explicitly assert one shared ordered channel layout:
+
+```toml
+[training_statistics]
+band_names = ["red", "green", "blue", "nir"] # Replace with verified source channel names/order.
+```
+
+Names must be nonempty and unique. Every input scene must have that number of bands; matching names are the operator's assertion of compatible channel semantics and raw-value units, not an automatic sensor check. Do not use one declaration to combine incompatible sensors or 3/4/5-band inputs. The declaration participates in the content-policy hash; omitting the section preserves existing policy hashes. Adding it requires preparing a matching plan and using non-conflicting output/recovery paths.
+
+For each band in `global_train.bands`, use `(raw - mean) / std` only when `normalization_available` is true, and apply the same training parameters to Val/Test. Handle invalid pixels separately; if training first rescales values, transform mean/std into the same value domain. Class frequencies are provided rather than prescribing a loss-weight formula.
+
+`dry-run` marks training statistics as not computed because it does not read image pixels. `validate-base` independently recomputes statistics from delivered Train patches. Existing registered outputs without the new file require an `extract` recovery pass to rebuild metadata before validation; valid patch pairs are verified and reused. This is not a repair for old numerically incorrect frozen plans: the JSON precision compatibility requirements below still apply. See [training statistics and validation](docs/training-statistics.md) for the schema and checks.
 
 ## Performance and Recovery
 

@@ -78,7 +78,10 @@ impl ExtractionBudget {
             .into_iter()
             .try_fold(0, add)?;
             metadata = metadata.max(add(
-                add(1024, mul(config.classes.len(), 32)?)?,
+                add(
+                    add(1024, mul(config.classes.len(), 40)?)?,
+                    mul(scene.bands.len(), 128)?,
+                )?,
                 mul(strings, 8)?,
             )?);
             let mut sample_bytes = 0;
@@ -104,7 +107,7 @@ impl ExtractionBudget {
             // and codecs. Add Float64 nodata, labels, masks, source decode blocks,
             // and the UInt16 256x256 class-cache tile (even for UInt8 labels).
             let buffers = add(
-                mul(pixels, add(mul(sample_bytes, 4)?, 18)?)?,
+                mul(pixels, add(mul(sample_bytes, 4)?, 20)?)?,
                 mul(add(block_bytes, 256 * 256 * 2)?, 4)?,
             )?;
             weights.insert(scene.scene_id.clone(), buffers);
@@ -130,6 +133,19 @@ impl ExtractionBudget {
         let mut reserved = add(config.gdal_cache_bytes, config.manifest_buffer_bytes)?;
         reserved = add(reserved, mul(add(catalogue, json_size(plan)?)?, 4)?)?;
         reserved = add(reserved, footers)?;
+        // Per-scene/global training accumulators and their JSON report coexist
+        // at publication. Queued patch summaries are included in metadata above.
+        let training_report = scenes.iter().try_fold(0, |bytes, scene| {
+            add(
+                bytes,
+                add(
+                    add(2048, mul(config.classes.len(), 128)?)?,
+                    mul(scene.bands.len(), 4096)?,
+                )?,
+            )
+        })?;
+        reserved = add(reserved, mul(training_report, 2)?)?;
+        reserved = add(reserved, mul(json_size(&config.training_band_names)?, 8)?)?;
         reserved = add(reserved, add(32 * MIB, mul(config.workers, 2 * MIB)?)?)?;
         // CLI metadata ledger plus the shared task-state connection, 2 MiB each.
         reserved = add(reserved, 4 * MIB)?;

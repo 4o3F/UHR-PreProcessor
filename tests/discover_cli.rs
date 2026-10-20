@@ -16,6 +16,9 @@ mod rgb_aliases;
 #[path = "discover_cli/float_roundtrip.rs"]
 mod float_roundtrip;
 
+#[path = "discover_cli/training_statistics.rs"]
+mod training_statistics;
+
 #[cfg(unix)]
 #[path = "discover_cli/recovery_matrix.rs"]
 mod recovery_matrix;
@@ -336,6 +339,7 @@ fn recovery_reuses_valid_pairs_repairs_half_and_corrupt_pairs_and_rebuilds_metad
         "classes.json",
         "split.json",
         "stats.json",
+        "training_stats.json",
     ]
     .into_iter()
     .map(|p| {
@@ -572,6 +576,7 @@ fn killed_extraction_releases_locks_and_resumes_verified_files_to_the_golden_dat
         "dataset.json",
         "split.json",
         "stats.json",
+        "training_stats.json",
     ]
     .into_iter()
     .map(|p| {
@@ -2710,6 +2715,19 @@ fn parallel_workers_preserve_mixed_three_four_five_band_scenes() {
         let stats: Value =
             serde_json::from_slice(&fs::read(root.join("metadata/stats.json")).unwrap()).unwrap();
         assert_eq!(stats["rejected_nodata_count"], 1);
+        let training: Value =
+            serde_json::from_slice(&fs::read(root.join("metadata/training_stats.json")).unwrap())
+                .unwrap();
+        assert!(training["global_train"].is_null());
+        for (name, report) in training["per_scene"].as_object().unwrap() {
+            let expected = match name.as_str() {
+                "scene" => 3,
+                "second" => 4,
+                "third" => 5,
+                _ => unreachable!(),
+            };
+            assert_eq!(report["bands"].as_array().unwrap().len(), expected);
+        }
         let mut dataset = BTreeMap::new();
         files(&root, &root, &mut dataset);
         if let Some(baseline) = &baseline {

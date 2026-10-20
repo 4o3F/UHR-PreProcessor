@@ -213,7 +213,7 @@ fn summarize_inner(config: &LoadedConfig) -> Result<Value, String> {
         "planned_class_ratio":ratios(&planned_hist),"histogram_unit":"pixels across patch windows; overlap may count the same source pixel more than once",
         "per_split":per_split,"rejection_reasons":reasons,
         "estimated_guard_discard_count":add(*reasons.get("REJECTED_GUARD_BAND").unwrap_or(&0),*reasons.get("REJECTED_CROSS_SPLIT_BOUNDARY").unwrap_or(&0))?,
-        "image_nodata_evaluated":false,"estimated_augmented_count":0,"estimated_augmentation_expansion_ratio":1.0,
+        "image_nodata_evaluated":false,"training_statistics":{"status":"not_computed","reason":"requires delivered training image pixels"},"estimated_augmented_count":0,"estimated_augmentation_expansion_ratio":1.0,
         "empty_required_splits":empty_required_splits,
         "storage_estimate":{"uncompressed_image_pixel_bytes":image_bytes,"uncompressed_label_pixel_bytes":label_bytes,
             "mask_pixel_bytes_upper_bound":mask_bytes,"uncompressed_patch_pixel_bytes":add(image_bytes,label_bytes)?,

@@ -162,6 +162,16 @@ fn discover_inner(config: &LoadedConfig) -> Result<SceneCatalogue, String> {
                         nodata: band.no_data_value().map(|value| value.to_string()),
                     });
                 }
+                if let Some(names) = &config.training_band_names
+                    && names.len() != bands.len()
+                {
+                    return Err(format!(
+                        "scene {} has {} bands, but training_statistics.band_names declares {}",
+                        pair.scene_id,
+                        bands.len(),
+                        names.len()
+                    ));
+                }
                 let first_band = &bands[0];
                 let block_organization =
                     if first_band.block_width == width && first_band.block_height < height {

@@ -15,12 +15,13 @@ use std::{
 };
 use uhr_preprocessor::split_plan::ExtractionTask;
 
-const STABLE_METADATA: [&str; 5] = [
+const STABLE_METADATA: [&str; 6] = [
     "manifest.parquet",
     "dataset.json",
     "classes.json",
     "split.json",
     "stats.json",
+    "training_stats.json",
 ];
 
 fn success(fixture: &Fixture, command: &str) {

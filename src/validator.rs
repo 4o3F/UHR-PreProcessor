@@ -11,7 +11,7 @@ use arrow_array::{
     Array, BooleanArray, Float64Array, RecordBatch, StringArray, UInt32Array, UInt64Array,
 };
 use gdal::{
-    Dataset,
+    Dataset, Metadata,
     raster::{GdalDataType, GdalType, RasterBand},
     spatial_ref::{AxisMappingStrategy, SpatialRef},
 };
@@ -27,6 +27,9 @@ use crate::{
     label_cache::verified_cache_path,
     manifest,
     split_plan::{ExtractionTask, PlanSummary, Split, guard_in_meters},
+    training_stats::{
+        PatchAccumulator, PatchStatistics, Sample, TrainingStatistics, validate_report,
+    },
 };
 
 const MAX_SPATIAL_INDEX_PATCHES: usize = 250_000;
@@ -142,6 +145,7 @@ fn validate_base_inner(config: &LoadedConfig) -> Result<ValidationSummary, Strin
         vec![0u64; config.classes.len()],
     ];
     let mut manifest_count = 0u64;
+    let mut training_statistics = TrainingStatistics::new(config);
     for batch in reader {
         let batch = batch.map_err(|e| format!("read manifest batch: {e}"))?;
         for row in 0..batch.num_rows() {
@@ -220,7 +224,7 @@ fn validate_base_inner(config: &LoadedConfig) -> Result<ValidationSummary, Strin
                         .map_err(|e| format!("open label patch {id}: {e}"))?;
                     let source_image = source_image.as_ref().expect("source opened");
                     let source_label = source_label.as_ref().expect("label cache opened");
-                    let histogram = validate_raster_pair(
+                    let (histogram, training) = validate_raster_pair(
                         config,
                         &task,
                         scene,
@@ -235,6 +239,9 @@ fn validate_base_inner(config: &LoadedConfig) -> Result<ValidationSummary, Strin
                         &batch,
                         row,
                     )?;
+                    if let Some(training) = training {
+                        training_statistics.merge(scene, &training)?;
+                    }
                     for (class, count) in histogram.iter().enumerate() {
                         class_histogram[class] += count;
                         per_split_histogram[task.split.index()][class] += count;
@@ -301,6 +308,17 @@ fn validate_base_inner(config: &LoadedConfig) -> Result<ValidationSummary, Strin
         {
             return Err(format!("stats.json {name} histogram or count mismatch"));
         }
+    }
+    let actual_training: serde_json::Value = read_json(&root.join("metadata/training_stats.json"))?;
+    validate_report(
+        &actual_training,
+        &training_statistics.report(config, &plan.plan_sha256, &catalogue.scenes),
+    )?;
+    if stats["training_statistics"]
+        != serde_json::json!({"path":"metadata/training_stats.json",
+        "scope":"completed_train_base_patches","global_available":config.training_band_names.is_some()})
+    {
+        return Err("stats.json training statistics reference mismatch".into());
     }
     check_files(root, &expected_files)?;
     summary.checked_cross_split_pairs = check_spatial_leakage(&checked, guard)?;
@@ -385,7 +403,7 @@ fn validate_raster_pair(
     delivered: RasterPair<'_>,
     batch: &RecordBatch,
     row: usize,
-) -> Result<Vec<u64>, String> {
+) -> Result<(Vec<u64>, Option<PatchStatistics>), String> {
     let source_image = source.image;
     let source_label = source.label;
     let image = delivered.image;
@@ -394,6 +412,8 @@ fn validate_raster_pair(
     if image.raster_size() != size
         || label.raster_size() != size
         || image.raster_count() != source_image.raster_count()
+        || image.metadata_item("NODATA_VALUES", "")
+            != source_image.metadata_item("NODATA_VALUES", "")
         || label.raster_count() != 1
     {
         return Err(format!(
@@ -401,6 +421,16 @@ fn validate_raster_pair(
             task.patch_id
         ));
     }
+    let mut training = if task.split == Split::Train {
+        let (_, invalid) = measure_validity(image, (0, 0), size)?;
+        Some(PatchAccumulator::new(
+            invalid,
+            image.raster_count(),
+            config.classes.len(),
+        ))
+    } else {
+        None
+    };
     let expected = offset_transform(scene.geotransform, task.pixel_x, task.pixel_y);
     let image_gt = image
         .geo_transform()
@@ -446,7 +476,7 @@ fn validate_raster_pair(
                 task.patch_id
             ));
         }
-        if !same_pixels(&source, &actual, task)? {
+        if !same_pixels(&source, &actual, task, training.as_mut(), index)? {
             return Err(format!("image pixel mismatch: {}", task.patch_id));
         }
         let flags = source
@@ -465,6 +495,8 @@ fn validate_raster_pair(
                         .open_mask_band()
                         .map_err(|e| format!("patch mask: {e}"))?,
                     task,
+                    None,
+                    0,
                 )?
             {
                 return Err(format!("image mask mismatch: {}", task.patch_id));
@@ -477,13 +509,16 @@ fn validate_raster_pair(
     let actual = label
         .rasterband(1)
         .map_err(|e| format!("label band: {e}"))?;
-    if source.band_type() != actual.band_type() || !same_pixels(&source, &actual, task)? {
+    if source.band_type() != actual.band_type() || !same_pixels(&source, &actual, task, None, 0)? {
         return Err(format!("label pixel or dtype mismatch: {}", task.patch_id));
     }
     let values = actual
         .read_as::<u16>((0, 0), size, size, None)
         .inspect(crate::logging::raster_read)
         .map_err(|e| crate::logging::gdal_read_error(format!("read delivered label: {e}")))?;
+    if let Some(training) = &mut training {
+        training.observe(1, values.data(), true)?;
+    }
     let mut histogram = vec![0u64; config.classes.len()];
     for id in values.data() {
         let count = histogram
@@ -514,7 +549,7 @@ fn validate_raster_pair(
             task.patch_id
         ));
     }
-    Ok(histogram)
+    Ok((histogram, training.map(|s| s.statistics)))
 }
 
 fn offset_transform(mut gt: [f64; 6], x: u32, y: u32) -> [f64; 6] {
@@ -524,9 +559,21 @@ fn offset_transform(mut gt: [f64; 6], x: u32, y: u32) -> [f64; 6] {
 }
 
 fn measure_nodata_ratio(source: &Dataset, task: &ExtractionTask) -> Result<f64, String> {
-    let size = (task.width as usize, task.height as usize);
-    let origin = (task.pixel_x as isize, task.pixel_y as isize);
+    measure_validity(
+        source,
+        (task.pixel_x as isize, task.pixel_y as isize),
+        (task.width as usize, task.height as usize),
+    )
+    .map(|(ratio, _)| ratio)
+}
+
+fn measure_validity(
+    source: &Dataset,
+    origin: (isize, isize),
+    size: (usize, usize),
+) -> Result<(f64, Vec<bool>), String> {
     let mut invalid = vec![false; size.0 * size.1];
+    let mut nonfinite = vec![false; size.0 * size.1];
     for index in 1..=source.raster_count() {
         let band = source
             .rasterband(index)
@@ -581,14 +628,21 @@ fn measure_nodata_ratio(source: &Dataset, task: &ExtractionTask) -> Result<f64, 
                     .read_as::<f64>(origin, size, size, None)
                     .inspect(crate::logging::raster_read)
                     .map_err(|e| crate::logging::gdal_read_error(format!("read nodata: {e}")))?;
-                for (dst, value) in invalid.iter_mut().zip(values.data()) {
+                for ((dst, nonfinite), value) in
+                    invalid.iter_mut().zip(&mut nonfinite).zip(values.data())
+                {
                     *dst |= value.is_nan() || nodata.is_some_and(|nd| *value == nd);
+                    *nonfinite |= !value.is_finite();
                 }
             }
             _ => {}
         }
     }
-    Ok(invalid.iter().filter(|item| **item).count() as f64 / invalid.len() as f64)
+    let ratio = invalid.iter().filter(|item| **item).count() as f64 / invalid.len() as f64;
+    for (invalid, nonfinite) in invalid.iter_mut().zip(nonfinite) {
+        *invalid |= nonfinite;
+    }
+    Ok((ratio, invalid))
 }
 
 fn same_band_nodata(source: &RasterBand<'_>, actual: &RasterBand<'_>) -> bool {
@@ -609,26 +663,28 @@ fn same_pixels(
     source: &RasterBand<'_>,
     actual: &RasterBand<'_>,
     task: &ExtractionTask,
+    statistics: Option<&mut PatchAccumulator>,
+    index: usize,
 ) -> Result<bool, String> {
     match source.band_type() {
-        GdalDataType::UInt8 => same_typed::<u8>(source, actual, task),
+        GdalDataType::UInt8 => same_typed::<u8>(source, actual, task, statistics, index),
         #[cfg(gdal_has_int8)]
-        GdalDataType::Int8 => same_typed::<i8>(source, actual, task),
-        GdalDataType::UInt16 => same_typed::<u16>(source, actual, task),
-        GdalDataType::Int16 => same_typed::<i16>(source, actual, task),
-        GdalDataType::UInt32 => same_typed::<u32>(source, actual, task),
-        GdalDataType::Int32 => same_typed::<i32>(source, actual, task),
+        GdalDataType::Int8 => same_typed::<i8>(source, actual, task, statistics, index),
+        GdalDataType::UInt16 => same_typed::<u16>(source, actual, task, statistics, index),
+        GdalDataType::Int16 => same_typed::<i16>(source, actual, task, statistics, index),
+        GdalDataType::UInt32 => same_typed::<u32>(source, actual, task, statistics, index),
+        GdalDataType::Int32 => same_typed::<i32>(source, actual, task, statistics, index),
         #[cfg(gdal_has_int64)]
-        GdalDataType::UInt64 => same_typed::<u64>(source, actual, task),
+        GdalDataType::UInt64 => same_typed::<u64>(source, actual, task, statistics, index),
         #[cfg(gdal_has_int64)]
-        GdalDataType::Int64 => same_typed::<i64>(source, actual, task),
-        GdalDataType::Float32 => same_typed::<f32>(source, actual, task),
-        GdalDataType::Float64 => same_typed::<f64>(source, actual, task),
+        GdalDataType::Int64 => same_typed::<i64>(source, actual, task, statistics, index),
+        GdalDataType::Float32 => same_typed::<f32>(source, actual, task, statistics, index),
+        GdalDataType::Float64 => same_typed::<f64>(source, actual, task, statistics, index),
         other => Err(format!("unsupported validator dtype: {other}")),
     }
 }
 
-trait SameValue: GdalType + Copy {
+trait SameValue: GdalType + Sample {
     fn same(self, other: Self) -> bool;
 }
 macro_rules! integer_same { ($($t:ty),*) => { $(impl SameValue for $t {
@@ -654,6 +710,8 @@ fn same_typed<T: SameValue>(
     source: &RasterBand<'_>,
     actual: &RasterBand<'_>,
     task: &ExtractionTask,
+    statistics: Option<&mut PatchAccumulator>,
+    index: usize,
 ) -> Result<bool, String> {
     let size = (task.width as usize, task.height as usize);
     let expected = source
@@ -673,6 +731,9 @@ fn same_typed<T: SameValue>(
         .map_err(|e| {
             crate::logging::gdal_read_error(format!("read output validation window: {e}"))
         })?;
+    if let Some(statistics) = statistics {
+        statistics.observe(index, got.data(), false)?;
+    }
     Ok(expected
         .data()
         .iter()

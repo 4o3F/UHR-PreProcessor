@@ -70,6 +70,18 @@ root="output"
         stats = json.loads((root / "output/metadata/stats.json").read_text())
         assert stats["completed_count"] == plan["planned_count"]
         assert all(count > 0 for count in stats["split_counts"])
+        training_path = root / "output/metadata/training_stats.json"
+        training_bytes = training_path.read_bytes()
+        training = json.loads(training_bytes)
+        assert training["global_train"] is None  # No shared band layout was declared.
+        assert training["per_scene"]
+        for scene in training["per_scene"].values():
+            for index, band in enumerate(scene["bands"], 1):
+                assert band["count"] == scene["valid_pixel_count"] > 0
+                assert band["mean"] == 100 + index
+                assert band["std"] == 0
+                assert band["constant"]
+                assert not band["normalization_available"]
         images = sorted((root / "output").glob("*/images/*.tif"))
         assert images
         assert {gdal.Open(str(path)).RasterCount for path in images} == {3, 4, 5}
@@ -81,6 +93,7 @@ root="output"
                 assert (band.ReadAsArray() == 100 + index).all()
         run("extract")
         run("validate-base")
+        assert training_path.read_bytes() == training_bytes
         print(f"runtime smoke passed: GDAL {gdal.VersionInfo('RELEASE_NAME')}, {len(images)} patches, 3/4/5 bands, dry-run/extract/validate/recovery")
 
 

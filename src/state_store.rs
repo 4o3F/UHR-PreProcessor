@@ -286,6 +286,7 @@ impl StateStore {
                     "classes.json",
                     "split.json",
                     "stats.json",
+                    "training_stats.json",
                     "run.json",
                 ] {
                     artifact(

@@ -13,6 +13,8 @@
 - 本机已核验：Ubuntu 24.04.4、Rust/Cargo 1.98.1、`pkg-config` 可用；未发现 `gdal-config`，`pkg-config` 无法发现 GDAL、PROJ、GEOS 开发配置。
 - 尚未提供真实数据样例、类别映射或业务阈值。这不阻碍合成 fixture 开发，但真实数据验收需要这些输入。
 
+训练统计补充：已实现仅基于成功交付 Train 基础切片的逐波段 mean/std/min/max、有效像素类别频数、显式共享波段布局、固定顺序汇总与恢复重建，以及独立输出复算。默认只提供每场景统计，不猜测跨场景波段语义；真实规模和部署验收仍为 TODO。详见 [训练统计与验证记录](training-statistics.md)。
+
 后文技术细化是实施建议；若实现探针或真实数据表明需要调整，应记录原因和验收影响。不得通过默认放宽空间安全或像素保真要求来绕过问题。
 
 ## 2. 全阶段约束
@@ -457,3 +459,12 @@ GDAL 的 [PNG 驱动文档](https://gdal.org/en/stable/drivers/raster/png.html)�
 - 新增 3 个数值测试：真实分数 bit-level typed/Value roundtrip、逐个 sweep 全部 262145 个 `k/262144`（不积累记录）、正负/地理量级/次正规/极值及确定性位型。新增 512² 实际流水线测试，以三幅隔离小场景满足既有三路正比例契约，检查全部 8 色 alias 的真实 histogram、原始 candidate/frozen plan、typed/Value、Parquet 与实际 Label 整数推导 ratio 位完全一致；dry-run/extract/run/独立 Validator/已登记输出恢复通过，真实 1 ULP ratio、histogram 与 Label 像素的合成篡改仍失败。未新增 val/test=0 支持。
 - 修改前新增 3 个数值测试与流水线测试均按预期失败（exit101），保留日志；修复后 targeted/debug/release 回归通过。`cargo fmt --all -- --check`、Clippy all-targets locked/offline `-D warnings`、全目标 107 项测试（含既有多 split/alias/恢复/OTLP）、release CLI/examples build 均通过；两个示例配置哈希保持旧值，Cargo.lock 无变动。精确命令与 `/tmp/uhr-float-roundtrip-*.log` 见 [JSON 精度修复验证与兼容性记录](json-float-roundtrip-validation.md)。
 - 兼容性/TODO：config/source hash 格式不变；新的 JSON 解析也修正几何数值，fresh plan bytes/边界判断可能与旧错误解析不同，plan SHA 和 checkpoint 身份仍严格绑定。旧 plan 已写入 `.7032` 不会被新 parser 自动修正，匹配 config_hash 不等同于数值正确。受影响任务必须保留旧 work/output/checkpoint 与证据，用 **独立新 work/output 路径** 重扫、重规划、提取、校验，禁止历史数值/哈希修补或将新 plan 与旧登记输出混用。下一步仅主 agent 审核、获批提交/推送与新 Actions；22/24 ABI/runtime、单独批准的服务器部署与真实 fresh rerun/完整 Validator 仍 TODO。既有阶段出口和第一版 DoD 不宣称通过。
+
+### 2026-10-20：P1/P3 训练统计补充
+
+- 实施前已说明统计口径、提取/恢复/Validator 接入、共享波段声明、内存预算、兼容性与验收计划；不启动 Phase 4。新增 `training_stats.rs`，基于成功交付的 Train 基础切片计算逐波段 count/mean/总体 std/min/max，以及共同有效影像像素上的全部 canonical 类别频数。Val/Test、拒绝切片和增强样本不参与；原始数值不缩放，排除任一波段 nodata/mask/NaN/Inf，保持原有 patch 接受策略。
+- 使用已有切片重读校验的原 dtype 缓冲，Welford 累计、按固定 patch 顺序 Chan 合并；任务摘要进入原有有限队列，掩码不进入队列。重试仅合并成功摘要，恢复重新复核并汇总有效文件对，损坏对的部分摘要重置。预算纳入掩码、摘要、按场景累计和报告空间；不宣称实际 RSS 硬上限。
+- 始终输出 `metadata/training_stats.json`，`stats.json` 引用、SQLite 登记 SHA-256；默认仅每场景统计，可用 `[training_statistics].band_names` 显式声明统一顺序和语义后输出全局 Train 参数。声明非空唯一、发现时检查波段数，参与内容哈希；未声明保持旧哈希。常量波段 std=0、不可直接标准化；空总体输出 null 而非伪造默认值。统计使用 f64，明确大整数精度限制。
+- Validator 从实际交付 Train 文件独立重建掩码与统计，固定顺序下逐字段严格比较；未放宽已有像素、ratio、空间或恢复身份校验。dry-run 明确标记未计算。已登记旧输出缺失统计时须经恢复复核补建；受 JSON 精度问题影响的旧计划仍必须保留，并在独立新 work/output 路径重跑。
+- 实际验证：全目标 117 项、Clippy `-D warnings`、fmt/diff、release CLI/examples 构建通过；6 项新增集成测试 debug/release 均通过。覆盖掩码/非有限值/零值/常量/空总体、Train 拒绝项排除、背景类别、原始 scale/offset 口径、跨场景加权、1/2/4 workers 字节一致、恢复不重写有效对且不重复计数、mean 相差 1 ULP 及 std/count 篡改拒绝；只改 Val/Test 像素后 fresh-path 重跑，Train 参数完全不变。原有 SIGKILL 矩阵纳入新文件对照；新增数据集级 `NODATA_VALUES` tuple-mask 测试先复现输出丢失元数据造成的统计不一致，再补齐元数据保留及严格核验，生成和恢复通过。本地 GDAL 3.8.4 release 170-patch 混合 3/4/5 波段 smoke 与恢复通过。两个示例配置哈希不变。详见 [训练统计与验证记录](training-statistics.md)。
+- 限制/TODO 与下一步：未进行真实数据、生产规模 RSS/吞吐、Ubuntu 22.04/GDAL 3.4 或远端 CI/部署验收，未提交或推送；此前阶段出口继续保留 TODO。下一步是用户审核本次原子变更；业务执行前确认真实波段名称、顺序与数值单位，再选用合适的配置和独立工作/输出路径。
