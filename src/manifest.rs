@@ -10,7 +10,7 @@ use parquet::{
     file::properties::{EnabledStatistics, WriterProperties},
 };
 
-use crate::{discovery::SceneMetadata, split_plan::ExtractionTask};
+use crate::{discovery::SceneMetadata, gsd::Gsd, split_plan::ExtractionTask};
 
 pub struct ManifestWriter {
     writer: Option<ArrowWriter<fs::File>>,
@@ -36,6 +36,8 @@ pub struct ManifestRow {
     pub world_max_x: f64,
     pub world_max_y: f64,
     pub crs: String,
+    pub gsd_x_m: f64,
+    pub gsd_y_m: f64,
     pub valid_pixel_count: u64,
     pub valid_ratio: f64,
     pub class_histogram: String,
@@ -91,11 +93,12 @@ impl ManifestRow {
                 .sum::<usize>()
     }
 
-    pub fn from_task(
+    pub(crate) fn from_task(
         task: &ExtractionTask,
         scene: &SceneMetadata,
         config_hash: &str,
         ratio: f64,
+        gsd: Gsd,
     ) -> Self {
         let bbox = &task.world_bbox;
         Self {
@@ -117,6 +120,8 @@ impl ManifestRow {
             world_max_x: bbox.max_x,
             world_max_y: bbox.max_y,
             crs: scene.crs_wkt.clone(),
+            gsd_x_m: gsd.x_m,
+            gsd_y_m: gsd.y_m,
             valid_pixel_count: task.valid_pixel_count,
             valid_ratio: task.valid_ratio,
             class_histogram: serde_json::to_string(&task.class_histogram).unwrap(),
@@ -327,6 +332,8 @@ fn sample_batch(rows: &[ManifestRow]) -> Result<RecordBatch, arrow_schema::Arrow
         col_f64!(world_max_x),
         col_f64!(world_max_y),
         col_str!(crs),
+        col_f64!(gsd_x_m),
+        col_f64!(gsd_y_m),
         col_u64!(valid_pixel_count),
         col_f64!(valid_ratio),
         col_str!(class_histogram),
@@ -374,7 +381,23 @@ fn sample_batch(rows: &[ManifestRow]) -> Result<RecordBatch, arrow_schema::Arrow
         })
         .collect::<Vec<_>>();
     RecordBatch::try_new(
-        Arc::new(arrow_schema::Schema::new(fields)),
+        Arc::new(arrow_schema::Schema::new_with_metadata(
+            fields,
+            [
+                ("uhr.manifest.schema_version", "2"),
+                ("uhr.gsd.method", "ellipsoidal_geodesic_at_patch_center"),
+                ("uhr.gsd.algorithm_version", "1"),
+                ("uhr.gsd.unit", "m/pixel"),
+                ("uhr.gsd.reference", "source_crs_ellipsoid"),
+                ("uhr.gsd.axes", "x=column,y=row"),
+                (
+                    "uhr.gsd.center",
+                    "pixel_x + width/2, pixel_y + height/2; outer-corner pixel coordinates",
+                ),
+                ("uhr.gsd.endpoints", "center +/- 0.5 pixel along each axis"),
+            ]
+            .map(|(key, value)| (key.to_owned(), value.to_owned())),
+        )),
         inferred.columns().to_vec(),
     )
 }
@@ -424,6 +447,8 @@ mod tests {
             world_max_x: index as f64 + 8.0,
             world_max_y: 8.0,
             crs: "fixture-crs".into(),
+            gsd_x_m: 0.675,
+            gsd_y_m: 0.888,
             valid_pixel_count: 64,
             valid_ratio: 1.0,
             class_histogram: "[64]".into(),
@@ -507,6 +532,17 @@ mod tests {
             let builder =
                 ParquetRecordBatchReaderBuilder::try_new(fs::File::open(&file.0).unwrap()).unwrap();
             assert_eq!(builder.metadata().file_metadata().num_rows(), total as i64);
+            assert_eq!(builder.schema().as_ref(), schema().unwrap().as_ref());
+            assert_eq!(
+                builder.schema().metadata()["uhr.manifest.schema_version"],
+                "2"
+            );
+            for name in ["gsd_x_m", "gsd_y_m"] {
+                let schema = builder.schema();
+                let field = schema.field_with_name(name).unwrap();
+                assert_eq!(field.data_type(), &arrow_schema::DataType::Float64);
+                assert!(!field.is_nullable());
+            }
             assert_eq!(
                 builder.metadata().num_row_groups(),
                 (total as usize).div_ceil(row_limit)
@@ -515,6 +551,15 @@ mod tests {
             let mut digest = Sha256::new();
             for batch in builder.with_batch_size(31).build().unwrap() {
                 let batch = batch.unwrap();
+                for (name, expected) in [("gsd_x_m", 0.675), ("gsd_y_m", 0.888)] {
+                    let values = batch
+                        .column_by_name(name)
+                        .unwrap()
+                        .as_any()
+                        .downcast_ref::<Float64Array>()
+                        .unwrap();
+                    assert!(values.values().iter().all(|v| *v == expected));
+                }
                 let ids = batch
                     .column_by_name("patch_id")
                     .unwrap()

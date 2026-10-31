@@ -142,10 +142,18 @@ Help and version requests do not load configuration. Exit codes are `0` for succ
 Under `output.root`:
 
 - `train/`, `val/`, `test/`: paired GeoTIFF patches in `images/` and `labels/` subdirectories.
-- `metadata/manifest.parquet`: patch identity, source, split, geometry, class histogram, status, and output paths. Image-nodata rejections have no output paths.
+- `metadata/manifest.parquet`: patch identity, source, split, geometry, per-patch ground sampling distances (`gsd_x_m`, `gsd_y_m`), class histogram, status, and output paths. Image-nodata rejections have no output paths but retain GSD.
 - Other files in `metadata/`: `dataset.json` (dataset definition), `classes.json` (class mapping), `split.json` (split policy), `stats.json` (statistics), `training_stats.json` (training normalization statistics), and `run.json` (run provenance).
 
 Use `metadata/stats.json` for machine-readable statistics. `run.json` contains provenance, not runtime metrics. The work directory retains caches, candidates, frozen plans, and `state.sqlite`.
+
+## Manifest Ground Sampling Distance
+
+Every base-patch row contains required `Float64` columns `gsd_x_m` and `gsd_y_m`, in metres per pixel along the raster column and row directions. Each value is the ellipsoidal geodesic distance between points half a pixel to either side of the patch's geometric center, using the full source GeoTransform, the source CRS's geographic coordinates, and its own ellipsoid. Geographic inputs are evaluated at each patch's latitude; projected inputs include projection scale and unit conversion. These are local sampling distances on the reference ellipsoid, without terrain-height correction. Image pixels, source CRS, patch selection, split assignments, and configuration hashes remain unchanged.
+
+The Parquet Arrow schema metadata records `uhr.manifest.schema_version = "2"`, `uhr.gsd.method = "ellipsoidal_geodesic_at_patch_center"`, algorithm version `1`, units, axis definitions, and center/endpoint conventions. `validate-base` recomputes completed-patch GSD from the delivered TIFF's transform and dimensions after checking its CRS against the source. Nodata-rejected rows are checked against their source windows. Non-finite, non-positive, or incorrect distances fail validation.
+
+Older manifests without these columns or method metadata fail schema validation. With the original configuration, unchanged sources, frozen plan, work directory, and adjacent registration files, rerun `extract` followed by `validate-base` to rebuild metadata; valid TIFF pairs are verified and reused without rewriting. Unregistered outputs are not adopted. See [GSD definitions and validation](docs/manifest-gsd.md) for the calculation, comparison tolerance, and test results.
 
 ## Training Normalization Statistics
 

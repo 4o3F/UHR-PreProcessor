@@ -468,3 +468,12 @@ GDAL 的 [PNG 驱动文档](https://gdal.org/en/stable/drivers/raster/png.html)�
 - Validator 从实际交付 Train 文件独立重建掩码与统计，固定顺序下逐字段严格比较；未放宽已有像素、ratio、空间或恢复身份校验。dry-run 明确标记未计算。已登记旧输出缺失统计时须经恢复复核补建；受 JSON 精度问题影响的旧计划仍必须保留，并在独立新 work/output 路径重跑。
 - 实际验证：全目标 117 项、Clippy `-D warnings`、fmt/diff、release CLI/examples 构建通过；6 项新增集成测试 debug/release 均通过。覆盖掩码/非有限值/零值/常量/空总体、Train 拒绝项排除、背景类别、原始 scale/offset 口径、跨场景加权、1/2/4 workers 字节一致、恢复不重写有效对且不重复计数、mean 相差 1 ULP 及 std/count 篡改拒绝；只改 Val/Test 像素后 fresh-path 重跑，Train 参数完全不变。原有 SIGKILL 矩阵纳入新文件对照；新增数据集级 `NODATA_VALUES` tuple-mask 测试先复现输出丢失元数据造成的统计不一致，再补齐元数据保留及严格核验，生成和恢复通过。本地 GDAL 3.8.4 release 170-patch 混合 3/4/5 波段 smoke 与恢复通过。两个示例配置哈希不变。详见 [训练统计与验证记录](training-statistics.md)。
 - 限制/TODO 与下一步：未进行真实数据、生产规模 RSS/吞吐、Ubuntu 22.04/GDAL 3.4 或远端 CI/部署验收，未提交或推送；此前阶段出口继续保留 TODO。下一步是用户审核本次原子变更；业务执行前确认真实波段名称、顺序与数值单位，再选用合适的配置和独立工作/输出路径。
+
+### 2026-10-30：P1/P3 Manifest 双方向 GSD 补充
+
+- 用户确认保持原始栅格、不重采样，只在最终 Manifest 提供 GSD；实施前说明逐 patch 中心测距、双方向米制字段、提取/恢复/Validator 接入、CRS/轴顺序与 schema 兼容风险及验收方法。不启动 Phase 4。
+- 新增 `src/gsd.rs`，从完整 GeoTransform 得到 patch 中心两侧各半像元的列、行端点，转换到源 CRS 自身的地理坐标系并按其椭球计算测地线距离。显式处理轴顺序和角度单位；每个 worker 的当前场景复用变换。直接声明依赖树已有的 `geographiclib-rs 0.2.7`，无新系统依赖。
+- `metadata/manifest.parquet` 新增非空 Float64 `gsd_x_m`、`gsd_y_m`，完成行和 Image nodata 拒绝行均填入数值；schema 元数据记录版本 2、方法、算法版本、单位和中心/端点定义。原始 Image/Label 像素、CRS、候选/计划/split、配置哈希不变。恢复重建相同字段，复核后复用有效 TIFF。
+- Validator 在原有地理参考核验后，从交付 TIFF 的实际变换和尺寸复算完成行 GSD；拒绝行从源窗口复算。比较容差为 `max(1e-6 m, 预期值 × 1e-8)`；非有限、非正或超差值失败，原有像素、ratio 和空间约束不变。旧 Manifest 缺列或方法元数据时明确拒绝；保留原配置、源、计划、工作及登记上下文后重新 extract 可补建元数据，不采纳未登记目录。
+- 实际验证：本地 GDAL 3.8.4 下 fmt、all-targets/all-features Clippy `-D warnings`、全目标 124 项测试、5 项 release GSD 单元测试、2 项 release GSD CLI 测试、rustdoc 和 diff 检查通过。覆盖两种 CGCS2000 WKT、纬度变化、旋转/倾斜、投影尺度、非米/非度单位、非 WGS84 椭球、非法输入、完成/拒绝行 GSD 和方法元数据篡改拒绝。1/4 workers 恢复 Manifest 字节一致，源与输出像素、有效 TIFF 的内容/mtime、冻结计划及训练统计不变；旧 schema 补建不重写有效 TIFF。详见 [GSD 字段与验证记录](manifest-gsd.md)。
+- TODO 与下一步：真实 37 场景新 Manifest、Ubuntu 22.04/GDAL 3.4.1 和生产规模测距成本待验证。本轮未提交、推送或操作服务器；下一步是用户审核本次原子变更，既有阶段出口及第一版完整验收状态保持不变。

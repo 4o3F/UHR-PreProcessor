@@ -24,11 +24,15 @@ fn success(fixture: &Fixture, command: &str) {
 }
 
 fn read_batches(path: &std::path::Path) -> Vec<RecordBatch> {
-    ParquetRecordBatchReaderBuilder::try_new(fs::File::open(path).unwrap())
-        .unwrap()
+    let builder = ParquetRecordBatchReaderBuilder::try_new(fs::File::open(path).unwrap()).unwrap();
+    let schema = builder.schema().clone();
+    // Preserve file-level schema metadata when rewriting a column for tamper tests.
+    builder
         .build()
         .unwrap()
-        .map(Result::unwrap)
+        .map(|batch| {
+            RecordBatch::try_new(schema.clone(), batch.unwrap().columns().to_vec()).unwrap()
+        })
         .collect()
 }
 

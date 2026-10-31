@@ -24,6 +24,7 @@ use crate::{
     config::LoadedConfig,
     discovery::{SceneMetadata, discover},
     geometry::{Footprint, PlanningFootprint, to_planning_footprint},
+    gsd::GsdCalculator,
     label_cache::verified_cache_path,
     manifest,
     split_plan::{ExtractionTask, PlanSummary, Split, guard_in_meters},
@@ -118,7 +119,7 @@ fn validate_base_inner(config: &LoadedConfig) -> Result<ValidationSummary, Strin
     let builder = ParquetRecordBatchReaderBuilder::try_new(parquet)
         .map_err(|e| format!("read manifest metadata: {e}"))?;
     if builder.schema().as_ref() != manifest::schema()?.as_ref() {
-        return Err("manifest schema mismatch".into());
+        return Err("manifest schema mismatch: expected version 2 with GSD; rerun extract with the original configuration to rebuild registered output metadata".into());
     }
     let reader = builder
         .with_batch_size(1024)
@@ -129,6 +130,7 @@ fn validate_base_inner(config: &LoadedConfig) -> Result<ValidationSummary, Strin
     let mut current_scene = String::new();
     let mut source_image: Option<Dataset> = None;
     let mut source_label: Option<Dataset> = None;
+    let mut gsd_calculator: Option<GsdCalculator> = None;
     let mut seen_ids = BTreeSet::new();
     let mut expected_files = BTreeSet::new();
     let mut checked = Vec::new();
@@ -183,6 +185,12 @@ fn validate_base_inner(config: &LoadedConfig) -> Result<ValidationSummary, Strin
                             Dataset::open(cache)
                                 .map_err(|e| format!("open source label cache: {e}"))?,
                         );
+                        let crs = source_image
+                            .as_ref()
+                            .expect("source opened")
+                            .spatial_ref()
+                            .map_err(|e| format!("GSD validation source CRS: {e}"))?;
+                        gsd_calculator = Some(GsdCalculator::new(&crs)?);
                         current_scene.clone_from(&task.scene_id);
                     }
                     let source_ratio =
@@ -200,6 +208,20 @@ fn validate_base_inner(config: &LoadedConfig) -> Result<ValidationSummary, Strin
                         {
                             return Err(format!("invalid nodata rejection record: {id}"));
                         }
+                        check_manifest_gsd(
+                            &batch,
+                            row,
+                            gsd_calculator.as_ref().expect("GSD calculator opened"),
+                            source_image
+                                .as_ref()
+                                .expect("source opened")
+                                .geo_transform()
+                                .map_err(|e| format!("GSD source transform: {e}"))?,
+                            [
+                                f64::from(task.pixel_x) + f64::from(task.width) / 2.0,
+                                f64::from(task.pixel_y) + f64::from(task.height) / 2.0,
+                            ],
+                        )?;
                         summary.rejected_nodata_count += 1;
                         return Ok(());
                     }
@@ -238,6 +260,16 @@ fn validate_base_inner(config: &LoadedConfig) -> Result<ValidationSummary, Strin
                         },
                         &batch,
                         row,
+                    )?;
+                    let (width, height) = image.raster_size();
+                    check_manifest_gsd(
+                        &batch,
+                        row,
+                        gsd_calculator.as_ref().expect("GSD calculator opened"),
+                        image
+                            .geo_transform()
+                            .map_err(|e| format!("GSD patch transform: {e}"))?,
+                        [width as f64 / 2.0, height as f64 / 2.0],
                     )?;
                     if let Some(training) = training {
                         training_statistics.merge(scene, &training)?;
@@ -550,6 +582,28 @@ fn validate_raster_pair(
         ));
     }
     Ok((histogram, training.map(|s| s.statistics)))
+}
+
+fn check_manifest_gsd(
+    batch: &RecordBatch,
+    row: usize,
+    calculator: &GsdCalculator,
+    transform: [f64; 6],
+    center: [f64; 2],
+) -> Result<(), String> {
+    let expected = calculator.at_center(transform, center)?;
+    for (name, value) in [("gsd_x_m", expected.x_m), ("gsd_y_m", expected.y_m)] {
+        let actual = float(batch, name, row)?;
+        // Source-window and output-local affine arithmetic may round differently.
+        let tolerance = 1e-6_f64.max(value * 1e-8);
+        if !actual.is_finite() || actual <= 0.0 || (actual - value).abs() > tolerance {
+            return Err(format!(
+                "manifest GSD mismatch: {} {name}: actual={actual}, expected={value}",
+                string(batch, "patch_id", row)?
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn offset_transform(mut gt: [f64; 6], x: u32, y: u32) -> [f64; 6] {

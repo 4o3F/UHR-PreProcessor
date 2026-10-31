@@ -19,6 +19,9 @@ mod float_roundtrip;
 #[path = "discover_cli/training_statistics.rs"]
 mod training_statistics;
 
+#[path = "discover_cli/gsd.rs"]
+mod gsd;
+
 #[cfg(unix)]
 #[path = "discover_cli/recovery_matrix.rs"]
 mod recovery_matrix;

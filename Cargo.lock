@@ -2368,6 +2368,7 @@ dependencies = [
  "gdal",
  "gdal-sys",
  "geo",
+ "geographiclib-rs",
  "opentelemetry",
  "opentelemetry-otlp",
  "opentelemetry-proto",

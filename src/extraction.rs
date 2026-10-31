@@ -19,6 +19,7 @@ use crate::{
     budget::{ExtractionBudget, GdalCacheGuard},
     config::LoadedConfig,
     discovery::{SceneMetadata, discover},
+    gsd::GsdCalculator,
     label_cache::verified_cache_path,
     manifest::{ManifestRow, ManifestWriter},
     retry::PatchError,
@@ -472,6 +473,7 @@ struct WorkerState {
     scene_id: String,
     image: Option<Dataset>,
     label: Option<Dataset>,
+    gsd: Option<GsdCalculator>,
 }
 
 impl WorkerState {
@@ -484,6 +486,7 @@ impl WorkerState {
             scene_id: String::new(),
             image: None,
             label: None,
+            gsd: None,
         })
     }
 }
@@ -554,6 +557,12 @@ fn process_chunk(
                                                 cache_path.display()
                                             ))
                                         })?;
+                                        let crs = image.spatial_ref().map_err(|e| {
+                                            PatchError::fatal(format!("GSD source CRS: {e}"))
+                                        })?;
+                                        worker.gsd = Some(
+                                            GsdCalculator::new(&crs).map_err(PatchError::fatal)?,
+                                        );
                                         worker.image = Some(image);
                                         worker.label = Some(label);
                                         worker.scene_id.clone_from(&scene_id);
@@ -574,11 +583,22 @@ fn process_chunk(
                                     } else {
                                         None
                                     };
+                                    let center = [
+                                        f64::from(task.pixel_x) + f64::from(task.width) / 2.0,
+                                        f64::from(task.pixel_y) + f64::from(task.height) / 2.0,
+                                    ];
+                                    let gsd = worker
+                                        .gsd
+                                        .as_ref()
+                                        .expect("worker GSD opened")
+                                        .at_center(scene.geotransform, center)
+                                        .map_err(PatchError::fatal)?;
                                     let mut row = ManifestRow::from_task(
                                         &task,
                                         scene,
                                         &config.config_hash,
                                         ratio,
+                                        gsd,
                                     );
                                     if ratio > config.max_nodata_ratio {
                                         if ledger.is_some() {
@@ -631,6 +651,7 @@ fn process_chunk(
                                     // its cache. Retry with fresh worker handles.
                                     worker.image = None;
                                     worker.label = None;
+                                    worker.gsd = None;
                                     worker.scene_id.clear();
                                 }
                                 result

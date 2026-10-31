@@ -4,6 +4,7 @@ pub mod config;
 pub mod discovery;
 pub mod extraction;
 pub mod geometry;
+mod gsd;
 pub mod label_cache;
 pub mod logging;
 pub mod manifest;
