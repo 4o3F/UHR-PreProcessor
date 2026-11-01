@@ -486,3 +486,11 @@ GDAL 的 [PNG 驱动文档](https://gdal.org/en/stable/drivers/raster/png.html)�
 - 服务器 123 景冻结 23,418 个完整窗口，交付 18,231 个 TIFF，拒绝 5,187 个 nodata 超限窗口；122 景有交付，另 1 景不足完整窗口。3/4/5/8 波段切片分别为 784/4,705/7,332/5,410，总量约 36.21 GiB。提取、两次完整 Validator 和完整输出恢复均通过，18,231 个 TIFF 的内容和修改时间、18,235 个文件内容摘要及冻结计划不变；首次因颜色元数据检查停止前的 3,229 个有效 TIFF 也全部复用。
 - 外部 PyArrow 检查全部 Manifest 和计划，GDAL C API 检查全部交付文件地理参考并完整抽查 219 个窗口的像素/mask/波段属性，PROJ geod 复算 46,836 个 GSD 距离，最大绝对差异约 2.476e-9 米。输入目录全部 248 个文件的完整 SHA-256、大小和修改时间保持一致，原安装程序及旧链接不变。独立测量记录在 [无标签服务器验收](remote-unlabelled-pretrain-validation.md) 和 [机器记录](evidence/remote-unlabelled-pretrain-validation.json)。
 - 本次数据交付和串行扩展验收完成，代码与文档保留在工作树，未提交或推送。TODO：无标签 worker/任务规模资源矩阵、生产 CLI checksum 模式成本与物理波段语义确认；既有 Phase 2/3 出口、Phase 4 和第一版剩余门槛继续待完成。
+
+### 2026-11-01：P1/P3 预训练统计与公共元数据对齐
+
+- 用户要求补齐 mean/std 和必要元数据，并同步修正服务器数据集。修改前说明有标注契约逐项对照、共享累计器/有效性口径、公共 Manifest、恢复补建、服务器备份、全部 TIFF 保留和独立验收方案。默认保持配置哈希、冻结计划和 patch ID，不启动 Phase 4。
+- `training_stats.json` 统计成功交付的 `pretrain` 基础切片，复用原始值、共同有效 mask、Welford/Chan、总体 std 和常量/空总体标记；默认逐景，显式共享通道声明才汇总全局。标签类别和未执行的空间划分字段为空。`pretrain-2` 对齐全部公共列、原始 CRS 下窗口包围框和基础/增强来源；统计文件补齐单一 split 像素/基础/增强计数、NoData 分档和训练统计引用，数据集与运行文件补齐 schema 和来源配置。
+- 本机 GDAL 3.8.4 与隔离 Ubuntu 22.04/GDAL 3.4.1 均通过全部 139 项测试；fmt、all-targets/all-features Clippy `-D warnings`、rustdoc 和 diff 检查通过。新增 8 项覆盖可手算统计、有效性/非有限值、加权/空/常量总体、逐字段公共契约、1 ULP 篡改拒绝和旧元数据补建不重写 TIFF；同源像素经过两个入口后逐波段统计严格一致。详见 [对齐与验证记录](pretrain-statistics-alignment.md)。
+- 服务器从已登记输出恢复补建并通过完整 Validator，交付仍为 18,231 个 TIFF / 5,187 个拒绝。122 景、586 个波段总体含 4,775,951,978 个共同有效像素、排除 3,195,286 个像素。独立精确整数统计审核全部交付像素，mean/std 最大绝对差异为 3.593e-11 / 1.615e-11；全部 23,418 行原有 21 列不变，34 个公共列对齐，93,672 个包围框数值差异为零。全部 TIFF 的 SHA-256/大小/mtime、原配置/上下文/计划/ID、248 个输入文件的完整摘要和原安装/链接保持不变；访问说明已更新。元数据补建 3,510.42 秒、峰值 RSS 935,416 KiB，完整 Validator 1,185.08 秒、925,792 KiB，详见上述记录与 [机器证据](evidence/pretrain-statistics-alignment.json)。
+- 本次统计和服务器修正验收通过。TODO：worker/任务规模/存储布局、checksum 成本及物理通道语义等验收门槛。

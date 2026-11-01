@@ -1,7 +1,7 @@
 //! Image-only policy and metadata catalogue. External label files are never opened.
 
 use crate::{
-    config::{FingerprintMode, resolve_path},
+    config::{FingerprintMode, TrainingStatistics, resolve_path},
     gsd::GsdCalculator,
 };
 use gdal::{Dataset, Metadata};
@@ -27,6 +27,8 @@ struct Raw {
     work: Directory,
     #[serde(default)]
     performance: Performance,
+    #[serde(default)]
+    training_statistics: TrainingStatistics,
 }
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -79,6 +81,7 @@ pub(super) struct Config {
     pub cache_bytes: usize,
     pub memory_bytes: usize,
     pub fingerprint_mode: FingerprintMode,
+    pub training_band_names: Option<Vec<String>>,
 }
 impl Config {
     pub fn load(path: &Path) -> Result<Self> {
@@ -86,6 +89,7 @@ impl Config {
             fs::read_to_string(path).map_err(|e| format!("read pretraining configuration: {e}"))?;
         let raw: Raw =
             toml::from_str(&text).map_err(|e| format!("pretraining configuration: {e}"))?;
+        raw.training_statistics.validate()?;
         let base = path.parent().unwrap_or(Path::new("."));
         if raw.patch.width == 0
             || raw.patch.height == 0
@@ -129,16 +133,22 @@ impl Config {
             raw.input.fingerprint_mode,
         ))
         .map_err(|e| e.to_string())?;
+        let mut digest = Sha256::new();
+        digest.update(policy);
+        if raw.training_statistics.band_names.is_some() {
+            digest.update(serde_json::to_vec(&raw.training_statistics).map_err(|e| e.to_string())?);
+        }
         Ok(Self {
             input,
             output,
             work,
             patch: raw.patch,
             max_nodata_ratio: raw.image_filter.max_nodata_ratio,
-            hash: format!("{:x}", Sha256::digest(policy)),
+            hash: format!("{:x}", digest.finalize()),
             cache_bytes,
             memory_bytes,
             fingerprint_mode: raw.input.fingerprint_mode,
+            training_band_names: raw.training_statistics.band_names,
         })
     }
 }
@@ -256,6 +266,15 @@ pub(super) fn discover(config: &Config) -> Result<Vec<Scene>> {
                     .map_err(|e| format!("source CRS: {e}"))?;
                 let _calculator = GsdCalculator::new(&crs)?;
                 let count = image.raster_count();
+                if config
+                    .training_band_names
+                    .as_ref()
+                    .is_some_and(|names| names.len() != count)
+                {
+                    return Err(
+                        "training_statistics.band_names does not match source band count".into(),
+                    );
+                }
                 if count == 0 || count > 256 {
                     return Err("unsupported pretraining band count".into());
                 }
@@ -349,7 +368,7 @@ pub(super) fn discover(config: &Config) -> Result<Vec<Scene>> {
     let estimate = config
         .cache_bytes
         .checked_add(128 * MIB)
-        .and_then(|v| v.checked_add(catalogue_bytes.checked_mul(4)?))
+        .and_then(|v| v.checked_add(catalogue_bytes.checked_mul(8)?))
         .and_then(|v| v.checked_add(max_block.checked_mul(4)?))
         .and_then(|v| v.checked_add(pixels.checked_mul(48 + 4 * max_sample)?))
         .ok_or("pretraining memory estimate overflow")?;

@@ -64,6 +64,12 @@ A retry retains only its successful result. When an existing pair fails recovery
 
 Existing registered outputs without the statistics file fail the new validation contract until an `extract` recovery pass verifies their pairs and rebuilds metadata. Unregistered outputs remain protected from adoption. This compatibility path does not repair numerically incorrect old frozen plans: affected historical runs must stay preserved and use fresh work/output roots as described in [JSON precision compatibility](json-float-roundtrip-validation.md).
 
+## Unlabelled pretraining
+
+The image-only workflow writes the same training-statistics schema and uses the same moments, raw-value domain, common valid-pixel policy, and channel-layout declaration. Its population is completed pretraining base patches, with `scope=completed_pretrain_base_patches`. Per-scene source fingerprints, dtype lists, counts, and band statistics use the same fields. A shared layout permits `global_train`; the default remains per-scene statistics.
+
+For this workflow, `class_policy=not_applicable_unlabelled`, and population class histograms and ratios are null. Manifest label-only and unperformed spatial-allocation fields are also null. The single-split report retains the common patch/pixel/base/augmentation counts and nodata-distribution fields. See [unlabelled pretraining](unlabelled-pretraining.md) for the `pretrain-2` Manifest, commands, and registered-output metadata upgrade. The [statistics alignment validation](pretrain-statistics-alignment.md) records exact cross-workflow tests and independent full-pixel checks on the 123-scene server dataset.
+
 ## Validation record
 
 Local validation on 2026-10-20 used system GDAL 3.8.4. No production data, remote deployment, dependency changes, or Git commits were involved.

@@ -36,9 +36,25 @@ struct RawConfig {
 
 #[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct TrainingStatistics {
+pub(crate) struct TrainingStatistics {
     /// Explicit assertion that all scenes share this ordered channel layout.
-    band_names: Option<Vec<String>>,
+    pub(crate) band_names: Option<Vec<String>>,
+}
+
+impl TrainingStatistics {
+    pub(crate) fn validate(&self) -> Result<(), String> {
+        if let Some(names) = &self.band_names {
+            let mut unique = BTreeSet::new();
+            if names.is_empty()
+                || names.iter().any(|name| {
+                    name.trim().is_empty() || name != name.trim() || !unique.insert(name)
+                })
+            {
+                return Err("training_statistics.band_names must be nonempty, unique, unpadded channel names".into());
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -369,16 +385,7 @@ impl LoadedConfig {
     }
 
     fn from_raw(mut raw: RawConfig, base: &Path) -> Result<Self, String> {
-        if let Some(names) = &raw.training_statistics.band_names {
-            let mut unique = BTreeSet::new();
-            if names.is_empty()
-                || names.iter().any(|name| {
-                    name.trim().is_empty() || name != name.trim() || !unique.insert(name)
-                })
-            {
-                return Err("training_statistics.band_names must be nonempty, unique, unpadded channel names".into());
-            }
-        }
+        raw.training_statistics.validate()?;
         if !(1..=256).contains(&raw.performance.workers) {
             return Err("performance.workers must be in [1, 256]".into());
         }

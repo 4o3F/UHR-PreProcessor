@@ -3,13 +3,15 @@ use super::{
     Task,
     config::{Config, Scene},
 };
-use crate::gsd::Gsd;
-use arrow_array::{ArrayRef, Float64Array, RecordBatch, StringArray, UInt32Array};
+use crate::{geometry::Footprint, gsd::Gsd};
+use arrow_array::{
+    ArrayRef, BooleanArray, Float64Array, RecordBatch, StringArray, UInt32Array, new_null_array,
+};
 use parquet::{
     arrow::ArrowWriter,
     file::properties::{EnabledStatistics, WriterProperties},
 };
-use std::{fs, path::Path, sync::Arc};
+use std::{collections::BTreeMap, fs, path::Path, sync::Arc};
 
 pub(super) const BATCH_ROWS: usize = 128;
 
@@ -27,6 +29,10 @@ pub(super) struct Row {
     pub dtype: String,
     pub band_metadata_json: String,
     pub crs: String,
+    pub world_min_x: f64,
+    pub world_min_y: f64,
+    pub world_max_x: f64,
+    pub world_max_y: f64,
     pub gsd_x_m: f64,
     pub gsd_y_m: f64,
     pub image_nodata_ratio: f64,
@@ -35,9 +41,23 @@ pub(super) struct Row {
     pub rejection_reason: Option<String>,
 }
 impl Row {
-    pub fn new(config: &Config, scene: &Scene, task: &Task, ratio: f64, gsd: Gsd) -> Self {
+    pub fn new(
+        config: &Config,
+        scene: &Scene,
+        task: &Task,
+        ratio: f64,
+        gsd: Gsd,
+    ) -> Result<Self, String> {
         let accepted = ratio <= config.max_nodata_ratio;
-        Self {
+        let bbox = Footprint::from_window(
+            scene.geotransform,
+            task.window.pixel_x,
+            task.window.pixel_y,
+            task.window.width,
+            task.window.height,
+        )?
+        .bbox;
+        Ok(Self {
             patch_id: task.patch_id.clone(),
             scene_id: scene.id.clone(),
             source_image_path: scene.path.display().to_string(),
@@ -51,13 +71,17 @@ impl Row {
             dtype: scene.dtype.clone(),
             band_metadata_json: scene.band_metadata_json.clone(),
             crs: scene.crs.clone(),
+            world_min_x: bbox.min_x,
+            world_min_y: bbox.min_y,
+            world_max_x: bbox.max_x,
+            world_max_y: bbox.max_y,
             gsd_x_m: gsd.x_m,
             gsd_y_m: gsd.y_m,
             image_nodata_ratio: ratio,
             image_path: accepted.then(|| task.image_path.clone()),
             status: if accepted { "COMPLETED" } else { "REJECTED" }.into(),
             rejection_reason: (!accepted).then(|| "REJECTED_IMAGE_NODATA".into()),
-        }
+        })
     }
 }
 
@@ -120,6 +144,14 @@ pub(super) fn batch(rows: &[Row]) -> Result<RecordBatch, String> {
         strings!(dtype),
         strings!(band_metadata_json),
         strings!(crs),
+        float!(world_min_x),
+        float!(world_min_y),
+        float!(world_max_x),
+        float!(world_max_y),
+        (
+            "synthetic",
+            Arc::new(BooleanArray::from(vec![false; rows.len()])) as ArrayRef,
+        ),
         float!(gsd_x_m),
         float!(gsd_y_m),
         float!(image_nodata_ratio),
@@ -132,28 +164,70 @@ pub(super) fn batch(rows: &[Row]) -> Result<RecordBatch, String> {
         optional!(rejection_reason),
     ])
     .map_err(|e| e.to_string())?;
-    let fields = inferred
+    let supervised = crate::manifest::schema()?;
+    let absent = [
+        "scene_group_id",
+        "spatial_unit_id",
+        "valid_pixel_count",
+        "valid_ratio",
+        "class_histogram",
+        "source_label_path",
+        "parent_patch_id",
+        "parent_patch_ids",
+        "augmentation_type",
+        "augmentation_params",
+        "augmentation_source_footprint",
+    ];
+    let mut available: BTreeMap<_, _> = inferred
         .schema()
         .fields()
         .iter()
-        .map(|f| {
-            arrow_schema::Field::new(
-                f.name(),
-                f.data_type().clone(),
-                matches!(
-                    f.name().as_str(),
-                    "image_path" | "label_path" | "rejection_reason"
-                ),
-            )
-        })
-        .collect::<Vec<_>>();
-    let mut metadata = crate::manifest::schema()?.metadata().clone();
-    metadata.insert("uhr.manifest.schema_version", "pretrain-1");
+        .zip(inferred.columns())
+        .map(|(field, column)| (field.name().clone(), column.clone()))
+        .collect();
+    let mut fields = Vec::new();
+    let mut columns = Vec::new();
+    for field in supervised.fields() {
+        let unavailable = absent.contains(&field.name().as_str());
+        let column = if unavailable {
+            new_null_array(field.data_type(), rows.len())
+        } else {
+            available
+                .remove(field.name())
+                .ok_or_else(|| format!("missing common pretraining field: {}", field.name()))?
+        };
+        if column.data_type() != field.data_type() {
+            return Err("pretraining common field type mismatch".into());
+        }
+        fields.push(
+            field
+                .as_ref()
+                .clone()
+                .with_nullable(field.is_nullable() || unavailable),
+        );
+        columns.push(column);
+    }
+    for name in ["band_count", "dtype", "band_metadata_json"] {
+        let column = available
+            .remove(name)
+            .ok_or("missing pretraining band metadata")?;
+        fields.push(arrow_schema::Field::new(
+            name,
+            column.data_type().clone(),
+            false,
+        ));
+        columns.push(column);
+    }
+    if !available.is_empty() {
+        return Err("unexpected pretraining manifest columns".into());
+    }
+    let mut metadata = supervised.metadata().clone();
+    metadata.insert("uhr.manifest.schema_version", "pretrain-2");
     metadata.insert("uhr.dataset.kind", "unlabelled_pretraining");
     metadata.insert("uhr.pretrain.evaluation_overlap_policy", "retain_all");
     RecordBatch::try_new(
         Arc::new(arrow_schema::Schema::new_with_metadata(fields, metadata)),
-        inferred.columns().to_vec(),
+        columns,
     )
     .map_err(|e| e.to_string())
 }

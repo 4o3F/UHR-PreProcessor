@@ -36,14 +36,28 @@ output.root/
   metadata/manifest.parquet
   metadata/dataset.json
   metadata/stats.json
+  metadata/training_stats.json
   metadata/run.json
 ```
 
-Manifest schema 为 `pretrain-1`，数据类型为 `unlabelled_pretraining`。每个完整候选恰好一行，按稳定的场景 ID、窗口行列顺序排列。字段包括策略哈希、来源 ID/指纹、patch ID、像素窗口、波段数量/dtype/元数据、CRS、GSD、nodata 比例、状态、拒绝原因和图像路径。`split` 固定为 `pretrain`，`label_path` 全部为空。成功行为 `COMPLETED`；过滤行为 `REJECTED`，原因 `REJECTED_IMAGE_NODATA`，不交付图像。
+Manifest schema 为 `pretrain-2`，数据类型为 `unlabelled_pretraining`。每个完整候选恰好一行，按稳定的场景 ID、窗口行列顺序排列。包含有标注 Manifest 的全部公共列，名称、类型和顺序一致，另附 `band_count`、`dtype`、`band_metadata_json`。`split` 固定为 `pretrain`，`synthetic=false`；`world_min_x/y`、`world_max_x/y` 是原始 CRS 下完整窗口四角的包围框，包含旋转仿射变换。`label_path`、`source_label_path`、标签有效比例/计数、类别直方图、场景组/空间单元和增强来源字段为空。成功行为 `COMPLETED`；过滤行为 `REJECTED`，原因 `REJECTED_IMAGE_NODATA`，不交付图像。
 
 `gsd_x_m` / `gsd_y_m` 使用来源椭球，在 patch 中心沿列、行方向各取相距一个像素的端点，计算椭球测地线距离，单位 `m/pixel`。完整仿射变换和源 CRS 坐标转换参与计算。方法与 [监督 Manifest 的 GSD 定义](manifest-gsd.md) 一致。
 
-`dataset.json` 保存全部来源场景、原始 GeoTransform/CRS、波段描述、指纹、窗口策略、配置哈希和计划哈希。`stats.json` 保存总候选数、交付数、nodata 拒绝数、过小场景和逐景计数。此模式不推断物理波段语义，也不生成跨传感器归一化参数；训练读取器应按确认后的波段布局组织批次。`run.json` 保存软件版本、模式、策略/计划来源和预算参数；运行指标继续由 OpenTelemetry SDK 记录与导出。
+`dataset.json` 保存 schema、全部来源场景、原始 GeoTransform/CRS、波段描述、来源指纹映射、窗口策略、配置哈希和计划哈希。`stats.json` 保存候选、交付、nodata 拒绝、单一 split、拒绝原因、过小场景、逐景计数和 `training_statistics` 引用；`per_split.pretrain` 与有标注 split 报告字段一致，包括总像素数、基础/增强切片数和 NoData 比例十档分布，类别频率与标签有效比例分布为空。`run.json` 保存 schema、软件版本、来源指纹模式、策略/计划来源、预算、128 行批次及串行执行设置；运行指标继续由 OpenTelemetry SDK 记录与导出。
+
+## 训练统计与通道声明
+
+`metadata/training_stats.json` 与有标注流程共用 Welford/Chan 累计器、原始数值域、精度说明和共同有效像素政策。统计总体是成功交付的 `pretrain` 基础切片，`scope=completed_pretrain_base_patches`；拒绝窗口不计入。每个统计有效像素必须在全部波段都通过 nodata、GDAL mask 和非有限值检查。合法零值保留，不应用 scale/offset，不按 dtype 最大值缩放，`std_ddof=0`。逐波段输出 count、mean、std、min、max、constant、normalization_available；常量波段 std 为零，空总体的统计量为空，两者均明确标记不能直接标准化。
+
+默认输出 `per_scene`，`global_train=null`，不同传感器及不同波段数不自动混合。已确认全部输入共享同一物理通道顺序和原始数值单位时，可显式声明以下配置。名称必须非空、唯一、无首尾空格，长度必须匹配每个来源场景的波段数；声明进入内容配置哈希。
+
+```toml
+[training_statistics]
+band_names = ["red", "green", "blue", "nir"]
+```
+
+全局汇总保留公共字段名 `global_train`，总体由本文件的 `scope` 指定。`class_policy=not_applicable_unlabelled`，各总体的 `class_histogram` 和 `class_ratio` 为空；来源指纹和 `band_dtypes` 沿用有标注统计字段。`plan-pretrain` 明确标记统计尚未计算。
 
 ## 恢复与独立校验
 
@@ -51,10 +65,12 @@ Manifest schema 为 `pretrain-1`，数据类型为 `unlabelled_pretraining`。�
 
 提取先写入输出父目录中的 checkpoint，单个 TIFF 经完整写入和源像素比较后原子改名，全部处理完后发布输出目录。恢复时会把已发布输出移回 checkpoint，完成后重新发布；恢复期间输出目录暂不提供访问。已有切片必须通过尺寸、dtype、像素、mask、nodata、scale/offset、颜色解释、波段描述和地理参考检查后才复用，有效切片的内容和修改时间保持不变。缺失、损坏或不匹配的切片重新生成，Manifest 和统计从来源与冻结计划重建。
 
-`validate-pretrain` 独立重开来源和交付 TIFF，重新计算过滤结果，逐行比较 Manifest 与预期窗口，检查来源像素、波段属性和空间参考，并按交付 GeoTransform 复算 GSD。它还检查额外/缺失文件、统计和数据集来源记录。GSD 误差阈值为 `max(1e-6 m, expected × 1e-8)`；任何失败返回非零退出码。
+`validate-pretrain` 独立重开来源和交付 TIFF，重新计算过滤结果，逐行比较 Manifest 与预期窗口，检查来源像素、波段属性、完整窗口包围框和空间参考，并按交付 GeoTransform 复算 GSD。它从交付像素重建共同有效总体，严格比较训练统计和计数报告，检查额外/缺失文件、数据集来源和运行配置。GSD 误差阈值为 `max(1e-6 m, expected × 1e-8)`；任何失败返回非零退出码。
+
+已登记的 `pretrain-1` 输出需要用原配置重新执行 `pretrain`，逐个复核并复用有效 TIFF，重建 Manifest 和统计。默认未声明通道布局时，原配置哈希、冻结计划及 patch ID 不变。新版 Validator 要求 `pretrain-2` 和完整统计文件。
 
 ## 验证记录
 
-本地执行 `cargo test --all-targets --locked --offline`，131 项测试通过；`cargo clippy --all-targets --all-features --locked --offline -- -D warnings`、`cargo fmt --all -- --check`、`cargo doc --no-deps --locked --offline` 和 `git diff --check` 通过。新增 7 项专项测试覆盖 3/4/5/8 波段与 UInt8/UInt16、旋转仿射、忽略损坏外部 mask、nodata 拒绝、完整窗口不足、GSD/统计/计划篡改、额外文件、来源变化、策略变化、无登记输出拒绝、有效切片不重写、损坏切片重建和 SIGKILL 后恢复。损坏压缩像素的 fixture 验证了计划命令不解码影像数据。三波段 Byte fixture 还验证了 Undefined 颜色解释、波段描述和有效切片不重写。
+本地执行 `cargo test --all-targets --locked --offline`，139 项测试通过；`cargo clippy --all-targets --all-features --locked --offline -- -D warnings`、`cargo fmt --all -- --check`、`cargo doc --no-deps --locked --offline` 和 `git diff --check` 通过。15 项无标签专项测试覆盖 3/4/5/8 波段与 UInt8/UInt16、旋转仿射、忽略损坏外部 mask、nodata 拒绝、GSD/统计/计划篡改、额外文件、来源/策略变化、无登记输出拒绝、损坏重建和 SIGKILL 恢复。统计测试覆盖手算结果、共同 mask、NaN/Inf、合法零值、原始 scale/offset 口径、常量/空总体、像素加权汇总、1 ULP 篡改拒绝、全部公共 Manifest 字段和旧元数据补建不重写 TIFF。相同像素分别经过监督和预训练流程，逐场景计数及全部逐波段统计严格一致。
 
-Ubuntu 22.04 / GDAL 3.4.1 同样通过全部 131 项测试。服务器 123 景生成 18,231 个切片，完整提取、两次独立 Validator、完整输出恢复、全源 SHA-256 前后核对和外部 GDAL / PROJ 审核通过；实际参数、数值和资源测量见 [服务器验收](remote-unlabelled-pretrain-validation.md)。TODO：worker/任务规模资源矩阵、生产 CLI checksum 模式重复读取成本，以及物理波段语义确认。
+Ubuntu 22.04 / GDAL 3.4.1 同样通过全部 139 项测试，release 产物最高要求 GLIBC_2.35，动态依赖 `libgdal.so.30`。服务器 123 景生成 18,231 个切片，完整提取、独立 Validator、完整输出恢复、全源 SHA-256 前后核对和外部 GDAL / PROJ 审核通过；初始交付见 [服务器验收](remote-unlabelled-pretrain-validation.md)。统计补建后的 122 景、586 个波段总体覆盖 4,775,951,978 个共同有效像素，全部 TIFF 摘要和修改时间不变；完整 Validator、全部像素的独立精确整数统计及公共字段审核通过，见 [统计与公共元数据验收](pretrain-statistics-alignment.md)。TODO：worker/任务规模资源矩阵、生产 CLI checksum 模式重复读取成本，以及物理波段语义确认。

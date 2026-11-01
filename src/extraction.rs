@@ -90,7 +90,7 @@ impl SplitStatistics {
     }
 }
 
-fn ratio_bucket(ratio: f64) -> usize {
+pub(crate) fn ratio_bucket(ratio: f64) -> usize {
     ((ratio * 10.0) as usize).min(9)
 }
 
@@ -1260,8 +1260,20 @@ pub(crate) fn verify_image_window(
     scene: &RasterReference<'_>,
     window: &ImageWindow,
     path: &Path,
-) -> Result<(), PatchError> {
-    verify_raster_window(source, scene, window, path, None, false)
+) -> Result<PatchStatistics, PatchError> {
+    let delivered =
+        Dataset::open(path).map_err(|e| format!("reopen patch {}: {e}", path.display()))?;
+    let delivered_window = ImageWindow {
+        pixel_x: 0,
+        pixel_y: 0,
+        width: window.width,
+        height: window.height,
+    };
+    let validity = window_validity(&delivered, &delivered_window)?;
+    let mut accumulator =
+        PatchAccumulator::new(validity.statistics_invalid, delivered.raster_count(), 0);
+    verify_raster_window(source, scene, window, path, Some(&mut accumulator), false)?;
+    Ok(accumulator.statistics)
 }
 
 fn verify_raster_window(

@@ -21,3 +21,8 @@ workers = 1
 memory_budget = 2048
 # MiB. Retain source strips across adjacent windows.
 gdal_cache_mb = 768
+
+# Optional: declare only after confirming every scene has the same ordered channels
+# and compatible raw-value units. Omit for mixed sensors or 3/4/5/8-band sources.
+# [training_statistics]
+# band_names = ["red", "green", "blue", "nir"]

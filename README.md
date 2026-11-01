@@ -13,7 +13,7 @@ An offline CLI for converting multispectral GeoTIFF images and aligned RGB PNG l
 
 Current support is limited to non-overlapping patch grids with partial edges discarded and `augmentation.mode = "none"`. Split ratios are targets, not guaranteed patch proportions. Extraction fails if any required split has no usable patches after spatial guarding. Spatial validation currently supports at most 250,000 delivered patches.
 
-For unlabelled imagery, use the independent `plan-pretrain`, `pretrain`, and `validate-pretrain` commands with the [image-only configuration](examples/unlabelled-pretrain.toml). They preserve all source bands and native pixel geometry, ignore accompanying `_mask.tif` labels, and produce a single `pretrain` set with per-patch GSD. See [unlabelled pretraining](docs/unlabelled-pretraining.md) for filtering, recovery, and output contracts.
+For unlabelled imagery, use the independent `plan-pretrain`, `pretrain`, and `validate-pretrain` commands with the [image-only configuration](examples/unlabelled-pretrain.toml). They preserve all source bands and native pixel geometry, ignore accompanying `_mask.tif` labels, and produce a single `pretrain` set with per-patch GSD, spatial extents, and raw-value per-scene mean/std/min/max. The common Manifest columns and statistics conventions match the labelled workflow; label-only fields are null. See [unlabelled pretraining](docs/unlabelled-pretraining.md) for filtering, recovery, and output contracts.
 
 ## Build
 
@@ -159,7 +159,7 @@ Older manifests without these columns or method metadata fail schema validation.
 
 ## Training Normalization Statistics
 
-Generation always writes `metadata/training_stats.json`. It fits per-band mean, population standard deviation (`ddof = 0`), min/max, valid/excluded pixel counts, and class frequencies using only completed Train base patches. Val/Test, rejected patches, and synthetic samples do not contribute. All label classes, including background, contribute at valid image pixels; `valid_classes` does not restrict normalization pixels.
+Supervised generation always writes `metadata/training_stats.json`. It fits per-band mean, population standard deviation (`ddof = 0`), min/max, valid/excluded pixel counts, and class frequencies using only completed Train base patches. Val/Test, rejected patches, and synthetic samples do not contribute. All label classes, including background, contribute at valid image pixels; `valid_classes` does not restrict normalization pixels.
 
 Statistics use stored raw values, without dividing by 255/65535 or applying GDAL scale/offset. A pixel is excluded from every band and the training class histogram if any image band has nodata, an invalid mask, NaN, or infinity. Zero is valid unless declared nodata or masked. Constant bands retain `std = 0` and `normalization_available = false`; empty populations have null mean/std/min/max, not invented defaults. Accumulation uses `f64`; Int64/UInt64 values outside ±2^53 can lose integer precision in statistics, but delivered pixels remain unchanged.
 

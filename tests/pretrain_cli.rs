@@ -15,8 +15,12 @@ use std::{
     },
     time::{Duration, Instant},
 };
+#[path = "pretrain_cli/contract_alignment.rs"]
+mod contract_alignment;
 #[path = "pretrain_cli/source_validation.rs"]
 mod source_validation;
+#[path = "pretrain_cli/statistics.rs"]
+mod statistics;
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 struct Fixture(PathBuf);

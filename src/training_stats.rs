@@ -6,6 +6,11 @@ use serde_json::{Value, json};
 
 use crate::{config::LoadedConfig, discovery::SceneMetadata};
 
+pub(crate) const ALGORITHM_VERSION: &str = "welford-chan-patch-order-v1";
+pub(crate) const PIXEL_POLICY: &str = "exclude_any_band_nodata_mask_or_nonfinite";
+pub(crate) const PRECISION: &str =
+    "f64; Int64/UInt64 outside +/-2^53 may lose integer precision; not exact integer extrema";
+
 pub(crate) trait Sample: Copy {
     fn as_f64(self) -> f64;
 }
@@ -162,7 +167,26 @@ impl PatchAccumulator {
 }
 
 impl PatchStatistics {
-    fn empty(bands: usize, classes: usize) -> Self {
+    pub(crate) fn validate_image_population(&self) -> Result<(), String> {
+        if !self.class_histogram.is_empty()
+            || self
+                .bands
+                .iter()
+                .any(|band| band.count != self.valid_pixels)
+        {
+            return Err("incomplete image-only training patch statistics".into());
+        }
+        Ok(())
+    }
+
+    pub(crate) fn image_report(&self) -> Value {
+        let mut report = self.report();
+        report["class_histogram"] = Value::Null;
+        report["class_ratio"] = Value::Null;
+        report
+    }
+
+    pub(crate) fn empty(bands: usize, classes: usize) -> Self {
         Self {
             bands: vec![Moments::default(); bands],
             class_histogram: vec![0; classes],
@@ -172,7 +196,7 @@ impl PatchStatistics {
         }
     }
 
-    fn merge(&mut self, other: &Self) -> Result<(), String> {
+    pub(crate) fn merge(&mut self, other: &Self) -> Result<(), String> {
         if self.bands.len() != other.bands.len()
             || self.class_histogram.len() != other.class_histogram.len()
         {
@@ -190,7 +214,7 @@ impl PatchStatistics {
         Ok(())
     }
 
-    fn report(&self) -> Value {
+    pub(crate) fn report(&self) -> Value {
         json!({"patch_count":self.patch_count,"valid_pixel_count":self.valid_pixels,
             "excluded_pixel_count":self.excluded_pixels,"class_histogram":self.class_histogram,
             "class_ratio":self.class_histogram.iter().map(|n| {
@@ -259,13 +283,13 @@ impl TrainingStatistics {
                 })
             })
             .collect();
-        json!({"schema_version":1,"algorithm_version":"welford-chan-patch-order-v1",
+        json!({"schema_version":1,"algorithm_version":ALGORITHM_VERSION,
             "config_hash":config.config_hash,"plan_sha256":plan_sha256,
             "scope":"completed_train_base_patches","value_domain":"stored_raw_values",
             "scale_offset_applied":false,"std_ddof":0,"band_index_base":1,
-            "pixel_policy":"exclude_any_band_nodata_mask_or_nonfinite",
+            "pixel_policy":PIXEL_POLICY,
             "class_policy":"all_classes_on_common_valid_image_pixels",
-            "precision":"f64; Int64/UInt64 outside +/-2^53 may lose integer precision; not exact integer extrema",
+            "precision":PRECISION,
             "band_names":config.training_band_names,"global_train":self.global.as_ref().map(PatchStatistics::report),
             "global_unavailable_reason":if self.global.is_none() { Some("shared band layout not declared") } else { None },
             "per_scene":per_scene})

@@ -2,14 +2,16 @@
 mod config;
 mod manifest;
 mod raster;
+mod statistics;
 
 use crate::{
     extraction::{
-        ImageWindow, RasterReference, ensure_self_contained, remove_patch_files,
+        ImageWindow, RasterReference, ensure_self_contained, ratio_bucket, remove_patch_files,
         verify_image_window, window_nodata_ratio,
     },
     gsd::GsdCalculator,
     recovery::ProcessLock,
+    training_stats::{PatchStatistics, validate_report},
 };
 use config::{Config, Scene};
 use gdal::{Dataset, DatasetOptions, GdalOpenFlags, Metadata};
@@ -59,12 +61,65 @@ struct Summary {
     rejected_nodata_count: u64,
     too_small_scene_ids: Vec<String>,
     per_scene: BTreeMap<String, SceneCounts>,
+    #[serde(skip)]
+    nodata_ratio_distribution: [u64; 10],
 }
 
 #[derive(Debug, Default, Serialize, Deserialize, PartialEq)]
 struct SceneCounts {
     completed_count: u64,
     rejected_nodata_count: u64,
+}
+
+impl Summary {
+    fn report(&self, config: &Config, scene_count: usize) -> Result<serde_json::Value> {
+        let mut report = serde_json::to_value(self).map_err(|e| e.to_string())?;
+        let pixel_count = u64::from(config.patch.width)
+            .checked_mul(u64::from(config.patch.height))
+            .and_then(|area| area.checked_mul(self.completed_count))
+            .ok_or("pretraining pixel count overflow")?;
+        let common = serde_json::json!({"schema_version":1,"scene_count":scene_count,
+            "planned_count":self.candidate_count,"accepted_count":self.completed_count,
+            "rejected_count":self.rejected_nodata_count,"split_names":["pretrain"],
+            "split_counts":[self.completed_count],"class_histogram":null,
+            "per_split":{"pretrain":{"patch_count":self.completed_count,"pixel_count":pixel_count,
+                "base_patch_count":self.completed_count,"augmented_patch_count":0,"augmentation_expansion_ratio":0.0,
+                "class_histogram":null,"class_ratio":null,"valid_ratio_distribution":null,
+                "nodata_ratio_distribution":self.nodata_ratio_distribution}},
+            "ratio_distribution_bins":"[0.0,0.1),...,[0.8,0.9),[0.9,1.0]",
+            "rejection_reasons":{"REJECTED_IMAGE_NODATA":self.rejected_nodata_count},
+            "training_statistics":statistics::reference(config)});
+        report
+            .as_object_mut()
+            .ok_or("statistics object required")?
+            .extend(
+                common
+                    .as_object()
+                    .ok_or("common statistics object required")?
+                    .clone(),
+            );
+        Ok(report)
+    }
+}
+
+fn dataset_metadata(config: &Config, context: &Context, plan_hash: &str) -> serde_json::Value {
+    let fingerprints: BTreeMap<_, _> = context
+        .scenes
+        .iter()
+        .map(|s| (s.id.as_str(), s.fingerprint.as_str()))
+        .collect();
+    serde_json::json!({"schema_version":1,"kind":context.kind,"config_hash":config.hash,
+        "plan_sha256":plan_hash,"source_fingerprints":fingerprints,"base_only":true,
+        "split":"pretrain","evaluation_overlap_policy":"retain_all",
+        "source_scenes":context.scenes,"patch":config.patch})
+}
+
+fn run_metadata(config: &Config, plan_hash: &str) -> serde_json::Value {
+    serde_json::json!({"schema_version":1,"software_version":env!("CARGO_PKG_VERSION"),
+        "mode":"serial_pretrain","workers":1,"config_hash":config.hash,"plan_sha256":plan_hash,
+        "fingerprint_mode":config.fingerprint_mode,"memory_budget_bytes":config.memory_bytes,
+        "gdal_cache_bytes":config.cache_bytes,"manifest_batch_rows":manifest::BATCH_ROWS,
+        "queue_capacity":0,"max_retries":0,"retry_delay_ms":0})
 }
 
 fn tasks<'input>(
@@ -278,7 +333,7 @@ fn run_inner(path: &Path, action: Action) -> Result<()> {
                 .sum::<u64>();
             json(
                 &config.work.join("pretrain-plan-summary.json"),
-                &serde_json::json!({"candidate_count":count,"scene_count":context.scenes.len(),"plan_sha256":plan_hash,"config_hash":config.hash,"image_pixels_read":false,"split":"pretrain","evaluation_overlap_policy":"retain_all"}),
+                &serde_json::json!({"candidate_count":count,"scene_count":context.scenes.len(),"plan_sha256":plan_hash,"config_hash":config.hash,"image_pixels_read":false,"split":"pretrain","evaluation_overlap_policy":"retain_all","training_statistics":{"status":"not_computed","scope":statistics::SCOPE}}),
             )?;
             tracing::info!(candidates = count, "image-only pretraining plan frozen");
             Ok(())
@@ -303,7 +358,7 @@ fn row(
             f64::from(task.window.pixel_y) + f64::from(task.window.height) / 2.0,
         ],
     )?;
-    Ok(Row::new(config, scene, task, ratio, distances))
+    Row::new(config, scene, task, ratio, distances)
 }
 fn copy_band_descriptions(source: &Dataset, path: &Path) -> Result<()> {
     let mut output = Dataset::open_ex(
@@ -332,8 +387,9 @@ fn verify_pretrain_image(
     reference: &RasterReference<'_>,
     window: &ImageWindow,
     path: &Path,
-) -> Result<()> {
-    verify_image_window(source, reference, window, path).map_err(|e| e.to_string())?;
+) -> Result<PatchStatistics> {
+    let population =
+        verify_image_window(source, reference, window, path).map_err(|e| e.to_string())?;
     let output = Dataset::open(path).map_err(|e| e.to_string())?;
     for index in 1..=source.raster_count() {
         let input = source
@@ -348,7 +404,7 @@ fn verify_pretrain_image(
             return Err("pretraining band description mismatch".into());
         }
     }
-    Ok(())
+    Ok(population)
 }
 
 fn extract(config: &Config, context: &Context, checkpoint: &Path, plan_hash: &str) -> Result<()> {
@@ -366,6 +422,7 @@ fn extract(config: &Config, context: &Context, checkpoint: &Path, plan_hash: &st
     fs::create_dir_all(checkpoint.join("metadata")).map_err(|e| e.to_string())?;
     let mut writer = Writer::new(&checkpoint.join("metadata/manifest.parquet"))?;
     let mut summary = Summary::default();
+    let mut training = statistics::Statistics::new(config);
     for scene in &context.scenes {
         crate::logging::context(
             tracing::error_span!("scene",scene_id=%scene.id),
@@ -391,36 +448,45 @@ fn extract(config: &Config, context: &Context, checkpoint: &Path, plan_hash: &st
                                 path.with_file_name(format!(".{}.tmp.tif", task.patch_id));
                             remove_patch_files(&temporary)?;
                             if row.image_path.is_some() {
-                                let reusable = path.exists()
-                                    && ensure_self_contained(&path).is_ok()
-                                    && verify_pretrain_image(
-                                        &source,
-                                        &reference,
-                                        &task.window,
-                                        &path,
-                                    )
-                                    .is_ok();
-                                if !reusable {
-                                    remove_patch_files(&path)?;
-                                    raster::write_window(
-                                        &source,
-                                        &reference,
-                                        &task.window,
-                                        &temporary,
-                                    )?;
-                                    copy_band_descriptions(&source, &temporary)?;
-                                    ensure_self_contained(&temporary)?;
-                                    verify_pretrain_image(
-                                        &source,
-                                        &reference,
-                                        &task.window,
-                                        &temporary,
-                                    )
-                                    .map_err(|e| e.to_string())?;
-                                    fs::rename(&temporary, &path).map_err(|e| e.to_string())?;
-                                }
+                                let existing = if path.exists() {
+                                    ensure_self_contained(&path).and_then(|()| {
+                                        verify_pretrain_image(
+                                            &source,
+                                            &reference,
+                                            &task.window,
+                                            &path,
+                                        )
+                                    })
+                                } else {
+                                    Err("pretraining patch not yet written".into())
+                                };
+                                let (reusable, population) = match existing {
+                                    Ok(population) => (true, population),
+                                    Err(_) => {
+                                        remove_patch_files(&path)?;
+                                        raster::write_window(
+                                            &source,
+                                            &reference,
+                                            &task.window,
+                                            &temporary,
+                                        )?;
+                                        copy_band_descriptions(&source, &temporary)?;
+                                        ensure_self_contained(&temporary)?;
+                                        let population = verify_pretrain_image(
+                                            &source,
+                                            &reference,
+                                            &task.window,
+                                            &temporary,
+                                        )?;
+                                        fs::rename(&temporary, &path).map_err(|e| e.to_string())?;
+                                        (false, population)
+                                    }
+                                };
+                                training.merge(scene, &population)?;
                                 scene_counts.completed_count += 1;
                                 summary.completed_count += 1;
+                                summary.nodata_ratio_distribution
+                                    [ratio_bucket(row.image_nodata_ratio)] += 1;
                                 tracing::debug!(reused = reusable, "pretraining patch verified");
                             } else {
                                 remove_patch_files(&path)?;
@@ -465,12 +531,19 @@ fn extract(config: &Config, context: &Context, checkpoint: &Path, plan_hash: &st
     }
     json(
         &checkpoint.join("metadata/dataset.json"),
-        &serde_json::json!({"kind":context.kind,"config_hash":config.hash,"plan_sha256":plan_hash,"split":"pretrain","evaluation_overlap_policy":"retain_all","source_scenes":context.scenes,"patch":config.patch}),
+        &dataset_metadata(config, context, plan_hash),
     )?;
-    json(&checkpoint.join("metadata/stats.json"), &summary)?;
+    json(
+        &checkpoint.join("metadata/training_stats.json"),
+        &training.report(config, plan_hash, &context.scenes),
+    )?;
+    json(
+        &checkpoint.join("metadata/stats.json"),
+        &summary.report(config, context.scenes.len())?,
+    )?;
     json(
         &checkpoint.join("metadata/run.json"),
-        &serde_json::json!({"software_version":env!("CARGO_PKG_VERSION"),"mode":"serial_pretrain","workers":1,"config_hash":config.hash,"plan_sha256":plan_hash,"memory_budget_bytes":config.memory_bytes,"gdal_cache_bytes":config.cache_bytes}),
+        &run_metadata(config, plan_hash),
     )?;
     fs::rename(checkpoint, &config.output).map_err(|e| e.to_string())?;
     tracing::info!(
@@ -484,16 +557,16 @@ fn extract(config: &Config, context: &Context, checkpoint: &Path, plan_hash: &st
 fn validate(config: &Config, context: &Context, plan_hash: &str) -> Result<()> {
     let files = tree(&config.output)?;
     let dataset: serde_json::Value = read(&config.output.join("metadata/dataset.json"))?;
-    if dataset["kind"] != context.kind
-        || dataset["config_hash"] != config.hash
-        || dataset["plan_sha256"] != plan_hash
-        || dataset["source_scenes"]
-            != serde_json::to_value(&context.scenes).map_err(|e| e.to_string())?
-        || dataset["patch"] != serde_json::to_value(&config.patch).map_err(|e| e.to_string())?
-        || dataset["evaluation_overlap_policy"] != "retain_all"
-        || dataset["split"] != "pretrain"
+    if dataset != dataset_metadata(config, context, plan_hash) {
+        return Err("pretraining dataset lineage mismatch; rerun pretrain with the original configuration to rebuild metadata".into());
+    }
+    if !config.output.join("metadata/training_stats.json").is_file() {
+        return Err("missing training_stats.json; rerun pretrain with the original configuration to rebuild metadata".into());
+    }
+    if read::<serde_json::Value>(&config.output.join("metadata/run.json"))?
+        != run_metadata(config, plan_hash)
     {
-        return Err("pretraining dataset lineage mismatch".into());
+        return Err("pretraining run provenance mismatch".into());
     }
     let builder = ParquetRecordBatchReaderBuilder::try_new(
         fs::File::open(config.output.join("metadata/manifest.parquet"))
@@ -510,11 +583,13 @@ fn validate(config: &Config, context: &Context, plan_hash: &str) -> Result<()> {
     let mut current = None;
     let mut row_index = 0;
     let mut summary = Summary::default();
+    let mut training = statistics::Statistics::new(config);
     let mut expected_files = [
         "metadata/manifest.parquet",
         "metadata/stats.json",
         "metadata/dataset.json",
         "metadata/run.json",
+        "metadata/training_stats.json",
     ]
     .map(str::to_owned)
     .into_iter()
@@ -559,8 +634,9 @@ fn validate(config: &Config, context: &Context, plan_hash: &str) -> Result<()> {
                     if let Some(path) = expected.image_path {
                         let path = config.output.join(path);
                         ensure_self_contained(&path)?;
-                        verify_pretrain_image(&source, &reference, &task.window, &path)
-                            .map_err(|e| e.to_string())?;
+                        let population =
+                            verify_pretrain_image(&source, &reference, &task.window, &path)?;
+                        training.merge(scene, &population)?;
                         let output = Dataset::open(&path).map_err(|e| e.to_string())?;
                         let gsd = calculator.at_center(
                             output.geo_transform().map_err(|e| e.to_string())?,
@@ -576,12 +652,21 @@ fn validate(config: &Config, context: &Context, plan_hash: &str) -> Result<()> {
                         }
                         scene_counts.completed_count += 1;
                         summary.completed_count += 1;
+                        summary.nodata_ratio_distribution
+                            [ratio_bucket(expected.image_nodata_ratio)] += 1;
                         expected_files.insert(task.image_path);
                     } else {
                         scene_counts.rejected_nodata_count += 1;
                         summary.rejected_nodata_count += 1;
                     }
                     summary.candidate_count += 1;
+                    if summary.candidate_count.is_multiple_of(1024) {
+                        tracing::info!(
+                            processed = summary.candidate_count,
+                            completed = summary.completed_count,
+                            "pretraining validation progress"
+                        );
+                    }
                     Ok(())
                 },
             )?;
@@ -597,9 +682,15 @@ fn validate(config: &Config, context: &Context, plan_hash: &str) -> Result<()> {
     if files != expected_files {
         return Err("pretraining output file set mismatch".into());
     }
-    if read::<Summary>(&config.output.join("metadata/stats.json"))? != summary {
+    if read::<serde_json::Value>(&config.output.join("metadata/stats.json"))?
+        != summary.report(config, context.scenes.len())?
+    {
         return Err("pretraining statistics mismatch".into());
     }
+    validate_report(
+        &read::<serde_json::Value>(&config.output.join("metadata/training_stats.json"))?,
+        &training.report(config, plan_hash, &context.scenes),
+    )?;
     if config::discover(config)? != context.scenes {
         return Err("pretraining sources changed during validation".into());
     }
