@@ -1,6 +1,6 @@
 # UHR-PreProcessor
 
-An offline CLI for converting multispectral GeoTIFF images and aligned RGB PNG labels into spatially isolated semantic-segmentation datasets.
+An offline CLI for converting multispectral GeoTIFF images and aligned RGB PNG labels into spatially isolated semantic-segmentation datasets, with a separate image-only pretraining workflow.
 
 ## Features
 
@@ -12,6 +12,8 @@ An offline CLI for converting multispectral GeoTIFF images and aligned RGB PNG l
 - Pixel-weighted per-band training mean/std/min/max and masked class frequencies, with deterministic parallel/recovery aggregation.
 
 Current support is limited to non-overlapping patch grids with partial edges discarded and `augmentation.mode = "none"`. Split ratios are targets, not guaranteed patch proportions. Extraction fails if any required split has no usable patches after spatial guarding. Spatial validation currently supports at most 250,000 delivered patches.
+
+For unlabelled imagery, use the independent `plan-pretrain`, `pretrain`, and `validate-pretrain` commands with the [image-only configuration](examples/unlabelled-pretrain.toml). They preserve all source bands and native pixel geometry, ignore accompanying `_mask.tif` labels, and produce a single `pretrain` set with per-patch GSD. See [unlabelled pretraining](docs/unlabelled-pretraining.md) for filtering, recovery, and output contracts.
 
 ## Build
 

@@ -721,6 +721,14 @@ struct ImageValidity {
 }
 
 fn image_validity(source: &Dataset, task: &ExtractionTask) -> Result<ImageValidity, String> {
+    window_validity(source, &ImageWindow::from(task))
+}
+
+pub(crate) fn window_nodata_ratio(source: &Dataset, window: &ImageWindow) -> Result<f64, String> {
+    window_validity(source, window).map(|validity| validity.ratio)
+}
+
+fn window_validity(source: &Dataset, task: &ImageWindow) -> Result<ImageValidity, String> {
     let pixel_count = (task.width as usize) * (task.height as usize);
     let mut invalid = vec![false; pixel_count];
     let mut nonfinite = vec![false; pixel_count];
@@ -909,7 +917,7 @@ fn remove_patch_pair(image: &Path, label: &Path) -> Result<(), String> {
     }
     Ok(())
 }
-fn remove_patch_files(path: &Path) -> Result<(), String> {
+pub(crate) fn remove_patch_files(path: &Path) -> Result<(), String> {
     for path in [
         path.to_path_buf(),
         path.with_file_name(format!(
@@ -934,7 +942,7 @@ fn remove_patch_files(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn ensure_self_contained(path: &Path) -> Result<(), String> {
+pub(crate) fn ensure_self_contained(path: &Path) -> Result<(), String> {
     for suffix in [".msk", ".aux.xml"] {
         let sidecar = path.with_file_name(format!(
             "{}{}",
@@ -961,10 +969,59 @@ fn temporary_patch_path(path: &Path) -> Result<PathBuf, String> {
     Ok(path.with_file_name(format!(".{name}.tmp.tif")))
 }
 
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
+pub(crate) struct ImageWindow {
+    pub pixel_x: u32,
+    pub pixel_y: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+impl From<&ExtractionTask> for ImageWindow {
+    fn from(task: &ExtractionTask) -> Self {
+        Self {
+            pixel_x: task.pixel_x,
+            pixel_y: task.pixel_y,
+            width: task.width,
+            height: task.height,
+        }
+    }
+}
+
+pub(crate) struct RasterReference<'a> {
+    pub scene_id: &'a str,
+    pub geotransform: [f64; 6],
+    pub crs_wkt: &'a str,
+}
+
+impl<'a> From<&'a SceneMetadata> for RasterReference<'a> {
+    fn from(scene: &'a SceneMetadata) -> Self {
+        Self {
+            scene_id: &scene.scene_id,
+            geotransform: scene.geotransform,
+            crs_wkt: &scene.crs_wkt,
+        }
+    }
+}
+
 fn write_window(
     source: &Dataset,
     scene: &SceneMetadata,
     task: &ExtractionTask,
+    path: &Path,
+) -> Result<(), PatchError> {
+    write_raster_window(
+        source,
+        &RasterReference::from(scene),
+        &ImageWindow::from(task),
+        path,
+    )
+}
+
+pub(crate) fn write_raster_window(
+    source: &Dataset,
+    scene: &RasterReference<'_>,
+    task: &ImageWindow,
     path: &Path,
 ) -> Result<(), PatchError> {
     let dtype = source
@@ -1006,8 +1063,8 @@ fn write_window(
 
 fn write_typed<T: GdalType + Copy>(
     source: &Dataset,
-    scene: &SceneMetadata,
-    task: &ExtractionTask,
+    scene: &RasterReference<'_>,
+    task: &ImageWindow,
     path: &Path,
 ) -> Result<(), PatchError> {
     let options = RasterCreationOptions::from_iter(["COMPRESS=DEFLATE", "NUM_THREADS=1"]);
@@ -1030,7 +1087,7 @@ fn write_typed<T: GdalType + Copy>(
         .map_err(|e| format!("set patch transform: {e}"))?;
     output
         .set_spatial_ref(
-            &SpatialRef::from_wkt(&scene.crs_wkt).map_err(|e| format!("parse patch CRS: {e}"))?,
+            &SpatialRef::from_wkt(scene.crs_wkt).map_err(|e| format!("parse patch CRS: {e}"))?,
         )
         .map_err(|e| format!("set patch CRS: {e}"))?;
     // GDAL derives dataset-wide tuple masks from this metadata. Preserve it
@@ -1185,6 +1242,33 @@ fn verify_window(
     scene: &SceneMetadata,
     task: &ExtractionTask,
     path: &Path,
+    statistics: Option<&mut PatchAccumulator>,
+    label: bool,
+) -> Result<(), PatchError> {
+    verify_raster_window(
+        source,
+        &RasterReference::from(scene),
+        &ImageWindow::from(task),
+        path,
+        statistics,
+        label,
+    )
+}
+
+pub(crate) fn verify_image_window(
+    source: &Dataset,
+    scene: &RasterReference<'_>,
+    window: &ImageWindow,
+    path: &Path,
+) -> Result<(), PatchError> {
+    verify_raster_window(source, scene, window, path, None, false)
+}
+
+fn verify_raster_window(
+    source: &Dataset,
+    scene: &RasterReference<'_>,
+    task: &ImageWindow,
+    path: &Path,
     mut statistics: Option<&mut PatchAccumulator>,
     label: bool,
 ) -> Result<(), PatchError> {
@@ -1198,7 +1282,7 @@ fn verify_window(
         || output.metadata_item("NODATA_VALUES", "") != source.metadata_item("NODATA_VALUES", "")
         || output.geo_transform().ok() != Some(transform)
         || output.spatial_ref().ok().and_then(|crs| crs.to_wkt().ok())
-            != Some(scene.crs_wkt.clone())
+            != Some(scene.crs_wkt.to_owned())
     {
         return Err(PatchError::fatal(format!(
             "patch metadata verification failed: {}",
@@ -1397,7 +1481,7 @@ impl PixelEqual for f64 {
 fn verify_typed<T: PixelEqual>(
     input: &gdal::raster::RasterBand<'_>,
     actual: &gdal::raster::RasterBand<'_>,
-    task: &ExtractionTask,
+    task: &ImageWindow,
     statistics: Option<&mut PatchAccumulator>,
     index: usize,
     label: bool,

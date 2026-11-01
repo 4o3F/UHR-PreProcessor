@@ -477,3 +477,12 @@ GDAL 的 [PNG 驱动文档](https://gdal.org/en/stable/drivers/raster/png.html)�
 - Validator 在原有地理参考核验后，从交付 TIFF 的实际变换和尺寸复算完成行 GSD；拒绝行从源窗口复算。比较容差为 `max(1e-6 m, 预期值 × 1e-8)`；非有限、非正或超差值失败，原有像素、ratio 和空间约束不变。旧 Manifest 缺列或方法元数据时明确拒绝；保留原配置、源、计划、工作及登记上下文后重新 extract 可补建元数据，不采纳未登记目录。
 - 实际验证：本地 GDAL 3.8.4 下 fmt、all-targets/all-features Clippy `-D warnings`、全目标 124 项测试、5 项 release GSD 单元测试、2 项 release GSD CLI 测试、rustdoc 和 diff 检查通过。覆盖两种 CGCS2000 WKT、纬度变化、旋转/倾斜、投影尺度、非米/非度单位、非 WGS84 椭球、非法输入、完成/拒绝行 GSD 和方法元数据篡改拒绝。1/4 workers 恢复 Manifest 字节一致，源与输出像素、有效 TIFF 的内容/mtime、冻结计划及训练统计不变；旧 schema 补建不重写有效 TIFF。详见 [GSD 字段与验证记录](manifest-gsd.md)。
 - TODO 与下一步：真实 37 场景新 Manifest、Ubuntu 22.04/GDAL 3.4.1 和生产规模测距成本待验证。本轮未提交、推送或操作服务器；下一步是用户审核本次原子变更，既有阶段出口及第一版完整验收状态保持不变。
+
+### 2026-10-31：123 景无标签预训练扩展
+
+- 用户要求把 123 景及其附带 mask 按无标签数据处理，并确认单个 `pretrain` 集、保留全部地域和原始波段/dtype。实施前说明独立命令与配置、512×512 无重叠窗口、边缘舍弃、0.1 nodata 阈值、GSD、串行有界缓冲、恢复及验收方案；现有监督程序和旧数据入口保留。
+- 新增 `src/pretrain/`、三个 Clap 子命令及独立 `pretrain-1` Manifest。计划只读取 Image 元数据，冻结窗口和哈希；提取读取 Image 自身 nodata/mask，不读取外部 `_mask.tif`，保留全部原始像素、波段属性和地理参考。工作与输出进程锁、来源/策略/路径身份、逐文件源像素复核和元数据重建支持恢复。共享栅格窗口函数保持监督路径的原有语义。
+- 本机 GDAL 3.8.4 和隔离 Ubuntu 22.04 / GDAL 3.4.1 均通过全部 131 项测试，新增 7 项无标签专项测试；fmt、Clippy `-D warnings`、rustdoc 和 diff 检查通过。Byte 三波段均为 Undefined 的颜色元数据经回归 fixture 验证，采用 GDAL 原生窗口 CreateCopy 保留显式 Undefined，并执行同一严格校验。
+- 服务器 123 景冻结 23,418 个完整窗口，交付 18,231 个 TIFF，拒绝 5,187 个 nodata 超限窗口；122 景有交付，另 1 景不足完整窗口。3/4/5/8 波段切片分别为 784/4,705/7,332/5,410，总量约 36.21 GiB。提取、两次完整 Validator 和完整输出恢复均通过，18,231 个 TIFF 的内容和修改时间、18,235 个文件内容摘要及冻结计划不变；首次因颜色元数据检查停止前的 3,229 个有效 TIFF 也全部复用。
+- 外部 PyArrow 检查全部 Manifest 和计划，GDAL C API 检查全部交付文件地理参考并完整抽查 219 个窗口的像素/mask/波段属性，PROJ geod 复算 46,836 个 GSD 距离，最大绝对差异约 2.476e-9 米。输入目录全部 248 个文件的完整 SHA-256、大小和修改时间保持一致，原安装程序及旧链接不变。独立测量记录在 [无标签服务器验收](remote-unlabelled-pretrain-validation.md) 和 [机器记录](evidence/remote-unlabelled-pretrain-validation.json)。
+- 本次数据交付和串行扩展验收完成，代码与文档保留在工作树，未提交或推送。TODO：无标签 worker/任务规模资源矩阵、生产 CLI checksum 模式成本与物理波段语义确认；既有 Phase 2/3 出口、Phase 4 和第一版剩余门槛继续待完成。

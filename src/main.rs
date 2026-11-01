@@ -31,6 +31,12 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Freeze image-only pretraining windows without reading image pixels.
+    PlanPretrain,
+    /// Extract or recover an image-only pretraining dataset.
+    Pretrain,
+    /// Independently validate image-only pretraining pixels and metadata.
+    ValidatePretrain,
     /// Validate configuration and print its content hash.
     CheckConfig,
     /// Inspect image/label pairs and publish the scene catalogue.
@@ -58,6 +64,9 @@ enum Command {
 impl Command {
     fn name(&self) -> &'static str {
         match self {
+            Self::PlanPretrain => "plan-pretrain",
+            Self::Pretrain => "pretrain",
+            Self::ValidatePretrain => "validate-pretrain",
             Self::CheckConfig => "check-config",
             Self::Discover => "discover",
             Self::PrepareLabels => "prepare-labels",
@@ -123,6 +132,15 @@ fn run(
     }: Cli,
     run_id: &str,
 ) -> Result<(), String> {
+    let pretrain_action = match command {
+        Command::PlanPretrain => Some(uhr_preprocessor::pretrain::Action::Plan),
+        Command::Pretrain => Some(uhr_preprocessor::pretrain::Action::Extract),
+        Command::ValidatePretrain => Some(uhr_preprocessor::pretrain::Action::Validate),
+        _ => None,
+    };
+    if let Some(action) = pretrain_action {
+        return uhr_preprocessor::pretrain::run(&path, action);
+    }
     let config = logging::stage("config", "CONFIG_FAILED", || {
         LoadedConfig::load(&path).map_err(|e| e.to_string())
     })?;
@@ -199,6 +217,9 @@ fn execute(command: Command, state: &mut RunState<'_>) -> Result<(), String> {
     let stage = command.name();
     state.current_stage = stage;
     match command {
+        Command::PlanPretrain | Command::Pretrain | Command::ValidatePretrain => {
+            Err("pretraining command must use the image-only workflow".into())
+        }
         Command::CheckConfig => {
             tracing::info!(stage, config_hash = %config.config_hash, classes = config.classes.len(),
                 "configuration validated");

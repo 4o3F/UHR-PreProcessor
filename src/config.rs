@@ -615,7 +615,7 @@ fn normalize_zero(value: &mut f64) {
     }
 }
 
-fn resolve_path(base: &Path, input: &Path) -> Result<PathBuf, String> {
+pub(crate) fn resolve_path(base: &Path, input: &Path) -> Result<PathBuf, String> {
     let absolute = if input.is_absolute() {
         input.to_path_buf()
     } else {

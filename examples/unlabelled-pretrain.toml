@@ -1,0 +1,23 @@
+# Independent image-only configuration; paths are relative to this file.
+[input]
+images_dir = "images"
+fingerprint_mode = "metadata"
+
+[patch]
+width = 512
+height = 512
+
+[image_filter]
+max_nodata_ratio = 0.1
+
+[output]
+root = "pretrain-dataset"
+
+[work]
+root = ".pretrain-work"
+
+[performance]
+workers = 1
+memory_budget = 2048
+# MiB. Retain source strips across adjacent windows.
+gdal_cache_mb = 768
