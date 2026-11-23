@@ -2024,6 +2024,83 @@ fn extract_preserves_common_image_dtypes_and_source_block_layouts() {
 }
 
 #[test]
+fn extract_preserves_undefined_color_roles_of_three_band_byte_images() {
+    use gdal::raster::{ColorInterpretation, RasterCreationOptions};
+    let fixture = Fixture::with_size(64);
+    fixture.write_label_with_size(64, &[255, 0, 0].repeat(64 * 64));
+    let config_path = fixture.0.join("config.toml");
+    let config = fs::read_to_string(&config_path)
+        .unwrap()
+        .replace(
+            "[patch]\nmin_valid_ratio = 0.2",
+            "[patch]\nwidth = 8\nheight = 8\nstride_x = 8\nstride_y = 8\nmin_valid_ratio = 0.5",
+        )
+        .replace(
+            "[spatial]\n",
+            "[spatial]\nunit_width = 32\nunit_height = 32\n",
+        )
+        .replace("value = 10.0", "value = 0.0");
+    fs::write(&config_path, config).unwrap();
+    let mut memory = DriverManager::get_driver_by_name("MEM")
+        .unwrap()
+        .create_with_band_type::<u8, _>("", 64, 64, 3)
+        .unwrap();
+    memory
+        .set_geo_transform(&[500_000.0, 1.0, 0.0, 1_000_000.0, 0.0, -1.0])
+        .unwrap();
+    memory
+        .set_spatial_ref(&SpatialRef::from_epsg(32633).unwrap())
+        .unwrap();
+    for index in 1..=3 {
+        let mut band = memory.rasterband(index).unwrap();
+        band.set_color_interpretation(ColorInterpretation::Undefined)
+            .unwrap();
+        band.set_no_data_value(Some(0.0)).unwrap();
+        band.fill(10.0 + index as f64, None).unwrap();
+    }
+    let path = fixture.0.join("images/scene.tif");
+    let _ = fs::remove_file(&path);
+    drop(
+        memory
+            .create_copy(
+                &DriverManager::get_driver_by_name("GTiff").unwrap(),
+                &path,
+                &RasterCreationOptions::default(),
+            )
+            .unwrap(),
+    );
+    let undefined = |dataset: &gdal::Dataset| {
+        (1..=3).all(|index| {
+            dataset.rasterband(index).unwrap().color_interpretation()
+                == ColorInterpretation::Undefined
+        })
+    };
+    assert!(undefined(&gdal::Dataset::open(&path).unwrap()));
+    for command in ["scan", "plan", "extract", "validate-base"] {
+        let output = fixture.run(command);
+        assert!(
+            output.status.success(),
+            "{command}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    let plan = fs::read_to_string(fixture.0.join(".work/extraction_plan.jsonl")).unwrap();
+    assert!(!plan.is_empty());
+    for line in plan.lines() {
+        let task: Value = serde_json::from_str(line).unwrap();
+        let patch = gdal::Dataset::open(
+            fixture
+                .0
+                .join("output")
+                .join(task["output_image_path"].as_str().unwrap()),
+        )
+        .unwrap();
+        assert!(undefined(&patch));
+        assert!((1..=3).all(|index| patch.rasterband(index).unwrap().no_data_value() == Some(0.0)));
+    }
+}
+
+#[test]
 fn extract_counts_and_preserves_internal_dataset_mask() {
     use gdal::raster::Buffer;
     let fixture = Fixture::with_size(64);

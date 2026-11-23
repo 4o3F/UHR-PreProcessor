@@ -1010,7 +1010,7 @@ fn write_window(
     task: &ExtractionTask,
     path: &Path,
 ) -> Result<(), PatchError> {
-    write_raster_window(
+    crate::raster_copy::write_window(
         source,
         &RasterReference::from(scene),
         &ImageWindow::from(task),

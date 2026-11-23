@@ -1,7 +1,6 @@
 //! Image-only pretraining datasets with immutable geometry plans and verified recovery.
 mod config;
 mod manifest;
-mod raster;
 mod statistics;
 
 use crate::{
@@ -464,12 +463,13 @@ fn extract(config: &Config, context: &Context, checkpoint: &Path, plan_hash: &st
                                     Ok(population) => (true, population),
                                     Err(_) => {
                                         remove_patch_files(&path)?;
-                                        raster::write_window(
+                                        crate::raster_copy::write_window(
                                             &source,
                                             &reference,
                                             &task.window,
                                             &temporary,
-                                        )?;
+                                        )
+                                        .map_err(|e| e.to_string())?;
                                         copy_band_descriptions(&source, &temporary)?;
                                         ensure_self_contained(&temporary)?;
                                         let population = verify_pretrain_image(
