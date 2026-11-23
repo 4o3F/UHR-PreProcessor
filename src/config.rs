@@ -160,6 +160,12 @@ struct Spatial {
     unit_height: u32,
     /// Required when inputs are geographic or use different CRSs.
     planning_crs: Option<String>,
+    /// Planning-CRS block width; required by and only valid in `geographic_block` mode.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    block_width_m: Option<f64>,
+    /// Planning-CRS block height; required by and only valid in `geographic_block` mode.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    block_height_m: Option<f64>,
 }
 
 fn default_unit() -> u32 {
@@ -171,6 +177,16 @@ fn default_unit() -> u32 {
 enum SpatialMode {
     #[default]
     SpatialUnit,
+    GeographicBlock,
+}
+
+/// How spatial units are grouped into indivisible split-assignment atoms.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum SpatialAssignment {
+    /// One atom per spatial unit, except overlapping scene groups form one atom.
+    SpatialUnit,
+    /// One atom per origin-anchored planning-CRS block, across all scenes.
+    GeographicBlock { width_m: f64, height_m: f64 },
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -320,6 +336,7 @@ pub struct LoadedConfig {
     pub stride_y: u32,
     pub spatial_unit_width: u32,
     pub spatial_unit_height: u32,
+    pub spatial_assignment: SpatialAssignment,
     pub min_valid_ratio: f64,
     pub max_nodata_ratio: f64,
     pub split_ratios: [f64; 3],
@@ -509,6 +526,36 @@ impl LoadedConfig {
         {
             return Err("spatial.planning_crs must not be empty".into());
         }
+        let spatial_assignment = match (
+            &raw.spatial.mode,
+            raw.spatial.block_width_m,
+            raw.spatial.block_height_m,
+        ) {
+            (SpatialMode::SpatialUnit, None, None) => SpatialAssignment::SpatialUnit,
+            (SpatialMode::SpatialUnit, _, _) => {
+                return Err(
+                    "spatial.block_width_m/block_height_m require spatial.mode = \"geographic_block\""
+                        .into(),
+                );
+            }
+            (SpatialMode::GeographicBlock, Some(width_m), Some(height_m)) => {
+                for (name, value) in [
+                    ("spatial.block_width_m", width_m),
+                    ("spatial.block_height_m", height_m),
+                ] {
+                    if !value.is_finite() || value <= 0.0 {
+                        return Err(format!("{name} must be finite and positive"));
+                    }
+                }
+                SpatialAssignment::GeographicBlock { width_m, height_m }
+            }
+            (SpatialMode::GeographicBlock, _, _) => {
+                return Err(
+                    "spatial.mode = \"geographic_block\" requires spatial.block_width_m and spatial.block_height_m"
+                        .into(),
+                );
+            }
+        };
         // IEEE negative zero has the same policy meaning as positive zero.
         normalize_zero(&mut raw.patch.min_valid_ratio);
         normalize_zero(&mut raw.image_filter.max_nodata_ratio);
@@ -581,6 +628,7 @@ impl LoadedConfig {
             stride_y: raw.patch.stride_y,
             spatial_unit_width: raw.spatial.unit_width,
             spatial_unit_height: raw.spatial.unit_height,
+            spatial_assignment,
             min_valid_ratio: raw.patch.min_valid_ratio,
             max_nodata_ratio: raw.image_filter.max_nodata_ratio,
             split_ratios: [
@@ -964,6 +1012,69 @@ root = "out"
                 {"id":1,"name":"building","rgb":[255,0,0]}
             ])
         );
+    }
+
+    #[test]
+    fn geographic_block_mode_is_opt_in_validated_and_preserves_legacy_hash() {
+        let fixture = Fixture::new();
+        let source = include_str!("../examples/fixture.toml");
+        // Same pinned legacy hash as above, with and without an explicit default mode.
+        const LEGACY: &str = "0ddd7021247c6f063462c26469d4b6fb7bcc8823bb6fca282a4e5feef65b8a37";
+        let legacy = fixture.parse(source).unwrap();
+        assert_eq!(legacy.config_hash, LEGACY);
+        assert_eq!(legacy.spatial_assignment, SpatialAssignment::SpatialUnit);
+        let implicit = source.replace("mode = \"spatial_unit\"\n", "");
+        assert_ne!(implicit, source);
+        assert_eq!(fixture.parse(&implicit).unwrap().config_hash, LEGACY);
+
+        let block = |fields: &str| {
+            valid().replace(
+                "[spatial]\n",
+                &format!("[spatial]\nmode = \"geographic_block\"\n{fields}\n"),
+            )
+        };
+        let config = fixture
+            .parse(&block("block_width_m = 5000.0\nblock_height_m = 2500"))
+            .unwrap();
+        assert_eq!(
+            config.spatial_assignment,
+            SpatialAssignment::GeographicBlock {
+                width_m: 5000.0,
+                height_m: 2500.0
+            }
+        );
+        let baseline = fixture.parse(&valid()).unwrap();
+        assert_ne!(config.config_hash, baseline.config_hash);
+        assert_ne!(
+            config.config_hash,
+            fixture
+                .parse(&block("block_width_m = 5000.0\nblock_height_m = 2600"))
+                .unwrap()
+                .config_hash
+        );
+        for fields in [
+            "",
+            "block_width_m = 5000.0",
+            "block_height_m = 5000.0",
+            "block_width_m = 0.0\nblock_height_m = 5000.0",
+            "block_width_m = -1.0\nblock_height_m = 5000.0",
+            "block_width_m = inf\nblock_height_m = 5000.0",
+            "block_width_m = 5000.0\nblock_height_m = nan",
+        ] {
+            assert!(fixture.parse(&block(fields)).is_err(), "{fields}");
+        }
+        for fields in [
+            "block_width_m = 5000.0",
+            "block_width_m = 1.0\nblock_height_m = 1.0",
+        ] {
+            let legacy_mode = valid().replace("[spatial]\n", &format!("[spatial]\n{fields}\n"));
+            assert!(
+                fixture
+                    .parse(&legacy_mode)
+                    .unwrap_err()
+                    .contains("geographic_block")
+            );
+        }
     }
 
     #[test]

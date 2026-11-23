@@ -15,7 +15,7 @@ use sha2::{Digest, Sha256};
 
 use crate::{
     candidate_scan::{CandidateRecord, CandidateStatus, ScanSummary, UnitRecord},
-    config::{GuardUnit, LoadedConfig},
+    config::{GuardUnit, LoadedConfig, SpatialAssignment},
     discovery::discover,
     geometry::{PlanningFootprint, to_planning_footprint},
 };
@@ -76,6 +76,9 @@ pub struct RejectionRecord {
 pub struct UnitAssignment {
     pub spatial_unit_id: String,
     pub split: Split,
+    /// Geographic block containing the unit centre; absent in `spatial_unit` mode.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub block_id: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -162,7 +165,7 @@ fn plan_inner(config: &LoadedConfig, require_split_patches: bool) -> Result<Plan
             ));
         }
     }
-    let assignments = assign_splits(config, &units, &catalogue.scenes)?;
+    let (assignments, block_ids) = assign_splits(config, &units, &catalogue.scenes)?;
     let guard_meters = guard_in_meters(config, &catalogue.scenes, &catalogue.planning_crs_wkt)?;
     let index = RTree::bulk_load(
         units
@@ -337,9 +340,11 @@ fn plan_inner(config: &LoadedConfig, require_split_patches: bool) -> Result<Plan
         assignments: units
             .iter()
             .zip(&assignments)
-            .map(|(unit, split)| UnitAssignment {
+            .zip(block_ids)
+            .map(|((unit, split), block_id)| UnitAssignment {
                 spatial_unit_id: unit.spatial_unit_id.clone(),
                 split: *split,
+                block_id,
             })
             .collect(),
         task_count,
@@ -362,11 +367,31 @@ fn plan_inner(config: &LoadedConfig, require_split_patches: bool) -> Result<Plan
     Ok(summary)
 }
 
+/// Per-unit split and, in `geographic_block` mode, the unit's block ID.
+type UnitSplits = (Vec<Split>, Vec<Option<String>>);
+
 fn assign_splits(
     config: &LoadedConfig,
     units: &[UnitRecord],
     scenes: &[crate::discovery::SceneMetadata],
-) -> Result<Vec<Split>, String> {
+) -> Result<UnitSplits, String> {
+    let (atoms, block_ids) = match config.spatial_assignment {
+        SpatialAssignment::SpatialUnit => {
+            (scene_group_atoms(units, scenes), vec![None; units.len()])
+        }
+        SpatialAssignment::GeographicBlock { width_m, height_m } => {
+            let (atoms, ids) = geographic_block_atoms(units, width_m, height_m)?;
+            (atoms, ids.into_iter().map(Some).collect())
+        }
+    };
+    Ok((allocate_atoms(config, units.len(), atoms)?, block_ids))
+}
+
+/// Singleton units form atoms; every unit of a multi-scene overlap group forms one atom.
+fn scene_group_atoms(
+    units: &[UnitRecord],
+    scenes: &[crate::discovery::SceneMetadata],
+) -> Vec<Atom> {
     let mut group_scenes = BTreeMap::<String, BTreeSet<String>>::new();
     for scene in scenes {
         group_scenes
@@ -389,6 +414,86 @@ fn assign_splits(
     for (id, indices) in multi {
         atoms.push(make_atom(id, indices, units));
     }
+    atoms
+}
+
+/// Group units from all scenes by the fixed planning-CRS block containing the
+/// centre of their planning-footprint bounding box. Blocks are half-open
+/// `[k * size, (k + 1) * size)`, so a centre on a boundary belongs to the block
+/// above/right of it. Scene overlap groups are deliberately ignored.
+fn geographic_block_atoms(
+    units: &[UnitRecord],
+    width_m: f64,
+    height_m: f64,
+) -> Result<(Vec<Atom>, Vec<String>), String> {
+    let mut blocks = BTreeMap::<(i64, i64), Vec<usize>>::new();
+    let mut block_ids = Vec::with_capacity(units.len());
+    let mut oversized = 0usize;
+    for (i, unit) in units.iter().enumerate() {
+        let b = unit.planning_footprint.bbox;
+        let key = (
+            block_index((b.min_x + b.max_x) / 2.0, width_m)?,
+            block_index((b.min_y + b.max_y) / 2.0, height_m)?,
+        );
+        if b.max_x - b.min_x > width_m || b.max_y - b.min_y > height_m {
+            oversized += 1;
+        }
+        block_ids.push(block_id(key));
+        blocks.entry(key).or_default().push(i);
+    }
+    if oversized > 0 {
+        tracing::warn!(
+            oversized_units = oversized,
+            block_width_m = width_m,
+            block_height_m = height_m,
+            "spatial units exceed the geographic block size; reduce spatial.unit_width/unit_height for finer allocation"
+        );
+    }
+    let atoms: Vec<Atom> = blocks
+        .into_iter()
+        .map(|(key, mut indices)| {
+            // Unit order inside a block must not affect the floating-point centre.
+            indices.sort_by(|a, b| units[*a].spatial_unit_id.cmp(&units[*b].spatial_unit_id));
+            make_atom(block_id(key), indices, units)
+        })
+        .collect();
+    tracing::info!(
+        blocks = atoms.len(),
+        units = units.len(),
+        "geographic block atoms"
+    );
+    Ok((atoms, block_ids))
+}
+
+/// Exact half-open grid index for a finite planning coordinate.
+fn block_index(coordinate: f64, size: f64) -> Result<i64, String> {
+    /// Keep indices exactly representable so block bounds round-trip through f64.
+    const MAX_INDEX: f64 = 9_007_199_254_740_992.0; // 2^53
+    let mut k = (coordinate / size).floor();
+    if !k.is_finite() || k.abs() >= MAX_INDEX {
+        return Err(format!(
+            "planning coordinate {coordinate} is outside the geographic block grid"
+        ));
+    }
+    // Correct the quotient's rounding so the result is exactly k*size <= c < (k+1)*size.
+    if (k + 1.0) * size <= coordinate {
+        k += 1.0;
+    } else if k * size > coordinate {
+        k -= 1.0;
+    }
+    Ok(k as i64)
+}
+
+fn block_id((x, y): (i64, i64)) -> String {
+    format!("block_x{x}_y{y}")
+}
+
+/// Ordered spatial sweep over atoms; contiguous prefixes become train/val/test.
+fn allocate_atoms(
+    config: &LoadedConfig,
+    unit_count: usize,
+    mut atoms: Vec<Atom>,
+) -> Result<Vec<Split>, String> {
     if atoms.len() < 3 {
         return Err(
             "at least three spatial assignment groups are required for train/val/test".into(),
@@ -451,7 +556,7 @@ fn assign_splits(
             .then_with(|| a.cmp(b))
         })
         .ok_or("insufficient accepted spatial groups for validation/test")?;
-    let mut assignments = vec![Split::Train; units.len()];
+    let mut assignments = vec![Split::Train; unit_count];
     for (i, atom) in atoms.into_iter().enumerate() {
         let split = if i < first {
             Split::Train
@@ -633,6 +738,207 @@ fn flush_sync(writer: &mut BufWriter<fs::File>) -> Result<(), String> {
 mod tests {
     use super::*;
     use crate::geometry::Footprint;
+
+    fn unit_at(id: &str, scene: &str, x: f64, y: f64, size: u32) -> UnitRecord {
+        let native = Footprint::from_window(
+            [x, 1.0, 0.0, y + f64::from(size), 0.0, -1.0],
+            0,
+            0,
+            size,
+            size,
+        )
+        .unwrap();
+        let planning = PlanningFootprint {
+            vertices: native.corners.to_vec(),
+            bbox: native.bbox,
+        };
+        UnitRecord {
+            spatial_unit_id: id.into(),
+            scene_id: scene.into(),
+            // Every scene overlaps: one scene group, as in the multi-temporal failure.
+            scene_group_id: "all".into(),
+            pixel_x: 0,
+            pixel_y: 0,
+            width: size,
+            height: size,
+            footprint: native,
+            planning_footprint: planning,
+            candidate_count: 1,
+            accepted_candidate_count: 1,
+            valid_pixel_count: 1,
+            class_histogram: vec![0, 1],
+        }
+    }
+
+    fn block_config(width_m: f64, height_m: f64) -> LoadedConfig {
+        let mut config = LoadedConfig::load(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/examples/fixture.toml"
+        ))
+        .unwrap();
+        config.spatial_assignment = SpatialAssignment::GeographicBlock { width_m, height_m };
+        config.split_ratios = [0.6, 0.2, 0.2];
+        config
+    }
+
+    /// Five locations along x, each observed on three dates (scenes).
+    fn multi_temporal_units() -> Vec<UnitRecord> {
+        let mut units = Vec::new();
+        for date in ["d1", "d2", "d3"] {
+            for column in 0..5 {
+                units.push(unit_at(
+                    &format!("{date}-{column}"),
+                    date,
+                    f64::from(column) * 100.0 + 10.0,
+                    10.0,
+                    80,
+                ));
+            }
+        }
+        units
+    }
+
+    #[test]
+    fn block_index_is_half_open_and_origin_anchored() {
+        assert_eq!(block_index(0.0, 100.0).unwrap(), 0);
+        assert_eq!(block_index(99.999, 100.0).unwrap(), 0);
+        assert_eq!(block_index(100.0, 100.0).unwrap(), 1);
+        assert_eq!(block_index(-0.001, 100.0).unwrap(), -1);
+        assert_eq!(block_index(-100.0, 100.0).unwrap(), -1);
+        // 0.3 / 0.1 rounds to 2.9999999999999996; the exact product decides the tie.
+        assert_eq!(
+            block_index(0.3, 0.1).unwrap(),
+            i64::from(3.0 * 0.1 <= 0.3) + 2
+        );
+        for k in -1000i32..1000 {
+            let edge = f64::from(k) * 0.7;
+            assert_eq!(block_index(edge, 0.7).unwrap(), i64::from(k), "edge {edge}");
+        }
+        assert!(block_index(1e300, 1e-6).is_err());
+    }
+
+    #[test]
+    fn geographic_blocks_split_overlapping_scene_group_by_location() {
+        let config = block_config(100.0, 100.0);
+        let units = multi_temporal_units();
+        let scenes = [];
+        let (splits, ids) = assign_splits(&config, &units, &scenes).unwrap();
+        let ids: Vec<String> = ids.into_iter().map(Option::unwrap).collect();
+        assert_eq!(ids.iter().collect::<BTreeSet<_>>().len(), 5);
+        for split in [Split::Train, Split::Val, Split::Test] {
+            assert!(splits.contains(&split), "missing {split:?}");
+        }
+        // All dates of one location share a block and a split.
+        for column in 0..5 {
+            assert!(
+                (1..3).all(|date| splits[date * 5 + column] == splits[column]),
+                "column {column}"
+            );
+
+            assert_eq!(ids[column], format!("block_x{column}_y0"));
+            assert_eq!(ids[column], ids[10 + column]);
+        }
+        // Three non-empty blocks are required.
+        let narrow: Vec<_> = ["d1", "d2", "d3"]
+            .iter()
+            .flat_map(|date| {
+                (0..2).map(move |c| {
+                    unit_at(
+                        &format!("{date}-{c}"),
+                        date,
+                        f64::from(c) * 100.0 + 10.0,
+                        10.0,
+                        80,
+                    )
+                })
+            })
+            .collect();
+        assert!(
+            assign_splits(&config, &narrow, &scenes)
+                .unwrap_err()
+                .contains("three spatial assignment groups")
+        );
+    }
+
+    #[test]
+    fn geographic_block_assignment_ignores_unit_order_and_boundary_ties_are_stable() {
+        let mut config = block_config(100.0, 100.0);
+        let mut units = multi_temporal_units();
+        // Centre exactly on x = 500 belongs to block 5, not block 4.
+        units.push(unit_at("edge", "d1", 460.0, 10.0, 80));
+        let expected = assign_splits(&config, &units, &[]).unwrap();
+        let by_id =
+            |units: &[UnitRecord], result: &UnitSplits| -> BTreeMap<String, (Split, String)> {
+                units
+                    .iter()
+                    .zip(result.0.iter().zip(&result.1))
+                    .map(|(unit, (split, id))| {
+                        (unit.spatial_unit_id.clone(), (*split, id.clone().unwrap()))
+                    })
+                    .collect()
+            };
+        let reference = by_id(&units, &expected);
+        assert_eq!(reference["edge"].1, "block_x5_y0");
+        units.reverse();
+        units.rotate_left(4);
+        assert_eq!(
+            by_id(&units, &assign_splits(&config, &units, &[]).unwrap()),
+            reference
+        );
+        for seed in 0..4 {
+            config.seed = seed;
+            let first = assign_splits(&config, &units, &[]).unwrap();
+            assert_eq!(first, assign_splits(&config, &units, &[]).unwrap());
+        }
+    }
+
+    #[test]
+    fn guard_rejects_candidates_near_other_block_splits_but_not_other_dates() {
+        let config = block_config(100.0, 100.0);
+        let units = multi_temporal_units();
+        let (splits, _) = assign_splits(&config, &units, &[]).unwrap();
+        let index = RTree::bulk_load(
+            units
+                .iter()
+                .enumerate()
+                .map(|(index, unit)| IndexedUnit {
+                    index,
+                    envelope: envelope(&unit.planning_footprint, 0.0),
+                })
+                .collect(),
+        );
+        // Find adjacent columns with different splits; their gap is 20 m.
+        let column = (0..4).find(|c| splits[*c] != splits[c + 1]).unwrap();
+        let right_edge = unit_at(
+            "probe",
+            "d2",
+            f64::from(column as u32) * 100.0 + 80.0,
+            10.0,
+            10,
+        );
+        let interior = unit_at(
+            "probe",
+            "d2",
+            f64::from(column as u32) * 100.0 + 40.0,
+            10.0,
+            10,
+        );
+        let split = splits[5 + column];
+        let check = |patch: &UnitRecord, guard| {
+            guard_rejection(
+                &patch.planning_footprint,
+                split,
+                guard,
+                &units,
+                &splits,
+                &index,
+            )
+        };
+        assert_eq!(check(&right_edge, 25.0), Some("REJECTED_GUARD_BAND"));
+        assert_eq!(check(&right_edge, 10.0), None);
+        // Overlap with the same location's other dates never triggers rejection.
+        assert_eq!(check(&interior, 25.0), None);
+    }
 
     #[test]
     fn guard_checks_nearby_regions_across_scene_files() {

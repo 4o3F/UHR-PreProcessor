@@ -494,3 +494,12 @@ GDAL 的 [PNG 驱动文档](https://gdal.org/en/stable/drivers/raster/png.html)�
 - 本机 GDAL 3.8.4 与隔离 Ubuntu 22.04/GDAL 3.4.1 均通过全部 139 项测试；fmt、all-targets/all-features Clippy `-D warnings`、rustdoc 和 diff 检查通过。新增 8 项覆盖可手算统计、有效性/非有限值、加权/空/常量总体、逐字段公共契约、1 ULP 篡改拒绝和旧元数据补建不重写 TIFF；同源像素经过两个入口后逐波段统计严格一致。详见 [对齐与验证记录](pretrain-statistics-alignment.md)。
 - 服务器从已登记输出恢复补建并通过完整 Validator，交付仍为 18,231 个 TIFF / 5,187 个拒绝。122 景、586 个波段总体含 4,775,951,978 个共同有效像素、排除 3,195,286 个像素。独立精确整数统计审核全部交付像素，mean/std 最大绝对差异为 3.593e-11 / 1.615e-11；全部 23,418 行原有 21 列不变，34 个公共列对齐，93,672 个包围框数值差异为零。全部 TIFF 的 SHA-256/大小/mtime、原配置/上下文/计划/ID、248 个输入文件的完整摘要和原安装/链接保持不变；访问说明已更新。元数据补建 3,510.42 秒、峰值 RSS 935,416 KiB，完整 Validator 1,185.08 秒、925,792 KiB，详见上述记录与 [机器证据](evidence/pretrain-statistics-alignment.json)。
 - 本次统计和服务器修正验收通过。TODO：worker/任务规模/存储布局、checksum 成本及物理通道语义等验收门槛。
+
+### 2026-11-23：地理分块 split 模式
+
+- 背景：123 景同一河段多时相数据在 `plan` 失败，原因是所有场景足迹相交后被并查集合并为一个场景组，`spatial_unit` 模式把多场景组视为一个不可拆分原子，原子数 1 < 3。实施前已说明交付行为、修改文件、原子粒度、哈希兼容、validator 适配判断及风险。
+- 新增可选 `spatial.mode = "geographic_block"`，必须同时给出有限正数 `block_width_m`/`block_height_m`；`spatial_unit` 模式下出现这两个字段会被拒绝。规划 CRS 平面按原点对齐的半开网格 `[k·w, (k+1)·w)` 分块，以除法后按精确乘积校正的方式求块号，因此边界中心稳定归入右/上侧块。空间单元按规划足迹包围框中心归块；同一块内所有场景的单元构成一个原子，块内按单元 ID 排序计算中心，结果与扫描顺序无关。原子排序、比例前缀分配、完整 patch footprint guard 与空 split 报错全部复用。
+- 粒度选用空间单元而非候选：split_assignment、extraction 和 validator 都依赖“单元 → split”一一对应。跨块边界的单元整体归入中心所在块，与其他 split 单元的相交或 guard 冲突由既有 guard 拒绝。单元尺寸超过块尺寸时输出 WARN。
+- 兼容：新字段为 `Option` 并 `skip_serializing_if`，旧配置的策略 JSON 和哈希逐字节不变，固定哈希测试覆盖显式与隐式 `spatial_unit`。`UnitAssignment` 仅在本模式下多一个 `block_id` 字段，出现在 plan.json 和 split.json 中；`scene_group_id` 仍为重叠组 ID，Manifest 列不变。Validator 的跨 split 检查本来就是两两比较已交付 patch 的完整足迹，不依赖场景组，因此无需改动。
+- 验证：单元测试覆盖配置解析/拒绝/哈希、半开边界与 0.7 m 网格边界、单元乱序与种子确定性、多时相重叠场景形成 ≥3 原子、跨块 guard 拒绝和同地多日期不互斥；CLI 测试用两景完全重叠的 64×64 场景跑通 scan → plan → extract → validate-base，确认两日期同块同 split。
+- 限制/TODO：切换模式需要重新 scan；块尺寸应明显大于单元足迹加 guard，否则 guard 损失较大；真实 123 景的比例和 guard 损失尚未验证。

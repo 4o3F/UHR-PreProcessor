@@ -100,6 +100,20 @@ Alias order is normalized and does not change the policy hash. Adding, removing,
 
 `valid_classes` selects the canonical classes counted toward `min_valid_ratio`, including all their aliases. Patch strides must equal patch dimensions, and spatial-unit dimensions must be multiples of patch dimensions.
 
+By default (`mode = "spatial_unit"`) each spatial unit is an assignment atom, but all units of scenes whose footprints overlap form one indivisible atom. Multi-temporal stacks of the same area therefore collapse into a single atom and cannot be split. For those inputs, use the opt-in geographic block mode:
+
+```toml
+[spatial]
+mode = "geographic_block"
+unit_width = 1024        # Units remain the indivisible allocation granularity.
+unit_height = 1024
+block_width_m = 5000.0   # Required in this mode, finite and > 0; rejected otherwise.
+block_height_m = 5000.0
+planning_crs = "+proj=aeqd +lat_0=40.8 +lon_0=108 +datum=WGS84 +units=m +no_defs"
+```
+
+The planning-CRS plane is divided into an origin-anchored grid of half-open blocks `[k*w, (k+1)*w)`. Each unit is placed in the block containing the centre of its planning-footprint bounding box, and an atom is all units from all scenes in one block, so co-located units from different dates share a split. Because each scene has its own unit grid, a date's unit may still fall in a neighbouring block. Any of its patches that overlap or come within the guard distance of other-split units are rejected. Scene overlap groups are ignored when forming atoms but are still reported as `scene_group_id`. The usual ordered sweep over atoms, ratio targeting, full-footprint guard filtering and `validate-base` leakage checks are unchanged. Units that straddle a block edge go entirely to one block, and patches near other-split units are rejected by the guard. `plan.json` and `split.json` assignments carry a `block_id`; the Manifest is unchanged. Use blocks well above the unit footprint plus the guard distance, and at least three non-empty blocks are required. Changing the mode or block size changes the policy hash, so `scan` must be rerun.
+
 When inputs share a metric projected CRS, it can be used directly for planning. Geographic or mixed-CRS inputs require an appropriate metric `spatial.planning_crs`. Only planning footprints are transformed; source images are not resampled. Pixel-based guards (`unit = "pixels"`) require a shared native metric CRS.
 
 The default fingerprint checks canonical paths, sizes, and modification times, including TIFF `.msk`/`.aux.xml` sidecars. `fingerprint_mode = "checksum"` additionally hashes source contents at the cost of extra sequential I/O. Caches, plans, and registered outputs cannot be reused across fingerprint modes.

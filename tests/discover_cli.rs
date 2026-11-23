@@ -2403,8 +2403,8 @@ fn validate_cli_rejects_cross_split_overlap_from_delivered_patches() {
     );
 }
 
-#[test]
-fn overlapping_scenes_are_one_assignment_group() {
+/// Two co-registered 64x64 scenes (two dates of one place) with 16 m units.
+fn overlapping_two_date_fixture(extra_spatial: &str) -> Fixture {
     let fixture = Fixture::with_size(64);
     fixture.write_label_with_size(64, &[255, 0, 0].repeat(64 * 64));
     let image = gdal::DriverManager::get_driver_by_name("GTiff").unwrap();
@@ -2439,13 +2439,69 @@ fn overlapping_scenes_are_one_assignment_group() {
         )
         .replace(
             "[spatial]\n",
-            "[spatial]\nunit_width = 16\nunit_height = 16\n",
+            &format!("[spatial]\nunit_width = 16\nunit_height = 16\n{extra_spatial}"),
         );
     fs::write(&config_path, configured).unwrap();
+    fixture
+}
+
+#[test]
+fn overlapping_scenes_are_one_assignment_group() {
+    let fixture = overlapping_two_date_fixture("");
     assert!(fixture.run("scan").status.success());
     let failed = fixture.run("plan");
     assert!(!failed.status.success());
     assert!(String::from_utf8_lossy(&failed.stderr).contains("three spatial assignment groups"));
+}
+
+#[test]
+fn geographic_blocks_split_overlapping_dates_and_pass_validation() {
+    let fixture = overlapping_two_date_fixture(
+        "mode = \"geographic_block\"\nblock_width_m = 16.0\nblock_height_m = 16.0\n",
+    );
+    let config_path = fixture.0.join("config.toml");
+    let policy = fs::read_to_string(&config_path)
+        .unwrap()
+        .replace("value = 10.0", "value = 0.0");
+    fs::write(&config_path, policy).unwrap();
+    for command in ["scan", "plan", "extract", "validate-base"] {
+        let output = fixture.run(command);
+        assert!(
+            output.status.success(),
+            "{command}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    let plan: Value =
+        serde_json::from_slice(&fs::read(fixture.0.join(".work/plan.json")).unwrap()).unwrap();
+    let assignments = plan["assignments"].as_array().unwrap();
+    assert_eq!(assignments.len(), 32);
+    let mut blocks = std::collections::BTreeMap::<String, Vec<String>>::new();
+    for item in assignments {
+        blocks
+            .entry(item["block_id"].as_str().unwrap().to_owned())
+            .or_default()
+            .push(item["split"].as_str().unwrap().to_owned());
+    }
+    // Both dates of each location share one block and one split.
+    assert_eq!(blocks.len(), 16);
+    assert!(
+        blocks
+            .values()
+            .all(|splits| splits.len() == 2 && splits[0] == splits[1])
+    );
+    assert!(blocks.contains_key("block_x31250_y62499"));
+    let counts = plan["split_counts"].as_array().unwrap();
+    assert!(
+        counts.iter().all(|count| count.as_u64().unwrap() > 0),
+        "{counts:?}"
+    );
+    let split_json: Value =
+        serde_json::from_slice(&fs::read(fixture.0.join("output/metadata/split.json")).unwrap())
+            .unwrap();
+    assert_eq!(split_json["assignments"], plan["assignments"]);
+    let rejections = fs::read_to_string(fixture.0.join(".work/plan_rejections.jsonl")).unwrap();
+    assert!(rejections.contains("REJECTED_CROSS_SPLIT_BOUNDARY"));
 }
 
 #[test]
